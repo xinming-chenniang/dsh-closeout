@@ -42,6 +42,7 @@
     "access": "public"
   },
   "scripts": {
+    "check": "npm test",
     "test": "node --test test/closeout.test.mjs",
     "demo": "node bin/closeout.mjs"
   },
