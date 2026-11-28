@@ -99,7 +99,7 @@ npx dsh-closeout --json              # 机读（钩子 / 脚本用）
 
 ## 第 1.5 步：输出侧成本自检（**必做**，观察项不拦流程）
 
-有 `tools/output-check.mjs` 就跑 `node tools/output-check.mjs`，只看**「输出/调用」**列；
+有 `tools/cost-output-check.mjs` 就跑 `node tools/cost-output-check.mjs`，只看**「输出/调用」**列；
 命令变体、阈值与两句本会话自查见 `DETAILS.md`「输出侧成本自检」。
 
 ## 第 2 步：把警告逐条处置（这一步不许跳过）

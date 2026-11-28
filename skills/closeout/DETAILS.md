@@ -75,11 +75,11 @@ npx dsh-closeout --zh --report --report-out 收尾报告.md    # 要留档才写
 
 ## 输出侧成本自检（2026-11-24 从 SKILL.md 移入，收尾时仍必做）
 
-输出价是缓存命中价的 200 倍，是唯一值得每周盯的一项。工作区里有 `tools/output-check.mjs` 就跑（只读）：
+输出价是缓存命中价的 200 倍，是唯一值得每周盯的一项。工作区里有 `tools/cost-output-check.mjs` 就跑（只读）：
 
 ```bash
-node tools/output-check.mjs            # 最近 8 周 + 本周 vs 上周
-node tools/output-check.mjs --json     # 机读
+node tools/cost-output-check.mjs            # 最近 8 周 + 本周 vs 上周
+node tools/cost-output-check.mjs --json     # 机读
 ```
 
 看**「输出/调用」**这一列，不看总输出（总输出跟着会话数走）：
