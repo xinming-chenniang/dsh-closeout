@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Closeout",
+    "description": "Checks the workspace before archiving or closing a session, then produces a handoff or closeout report from one command."
+  }
+}

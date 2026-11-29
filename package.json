@@ -27,7 +27,9 @@
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "locale",
+    "icon.svg"
   ],
   "dsh": {
     "bundle": {
@@ -53,5 +55,12 @@
   "homepage": "https://github.com/xinming-chenniang/dsh-closeout#readme",
   "bugs": {
     "url": "https://github.com/xinming-chenniang/dsh-closeout/issues"
+  },
+  "icon": "./icon.svg",
+  "exports": {
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    ".": "./bin/closeout.mjs"
   }
 }
