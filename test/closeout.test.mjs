@@ -2,7 +2,7 @@
  * dsh-closeout 的冒烟测试（无需浏览器 / 无需联网 / 无第三方依赖）。
  *
  * 重点钉三类最容易写错、且错了看不出来的东西：
- *   1. **判据的边界**（超线、未收口、子会话、短会话）—— 错了会让"该交接"漏报；
+ *   1. **读数的边界**（calls / span / maxTotalTokens）—— 只印数，不判「该不该交接」；
  *   2. **「最新 N 个」不是「遍历序前 N 个」** —— v0.1 的真 bug，见 listRecentFiles；
  *   3. **输出模型**：结论先行、三档结论、交接件骨架里有 `原会话：`（机器靠它对账）。
  *
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from '../bin/closeout.mjs'
 import { parsePorcelain } from '../lib/git.mjs'
 import { countRecentFiles, listRecentFiles } from '../lib/files.mjs'
-import { parseSessionLines, handoffVerdict, daysSpan, readHandoffs } from '../lib/session.mjs'
+import { parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
 import { checkProfile, concludeApp, parseMem, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, TEXT } from '../lib/render.mjs'
@@ -182,20 +182,6 @@ test('parseSessionLines：没有 turn/start 时 segStart 退回 lastSeed → fir
   assert.equal(parseSessionLines(bare).segStart, T0)
 })
 
-test('handoffVerdict：跨天看的是「本段」，不是会话文件活了多少天', () => {
-  const day = new Date()
-  day.setHours(9, 0, 0, 0)
-  const base = day.getTime()
-  // 4 天前创建、今天这一段没跨天、末尾也不是未收口的会话
-  const resumed = { calls: 80, turns: 3, first: base - 4 * 864e5, segStart: base, last: base + 3 * HOUR, lastReason: null, depth: 0, parent: null }
-  assert.deepEqual(handoffVerdict(resumed, { threshold: 300, minCalls: 50 }).reasons, [], '本段同一天：不该因为「文件活了 4 天」要求交接')
-  // 没有 segStart 时退回 first（向后兼容：旧调用方只给 first/last）
-  const legacy = { ...resumed, segStart: undefined }
-  const v = handoffVerdict(legacy, { threshold: 300, minCalls: 50 })
-  assert.equal(v.needed, true)
-  assert.match(v.reasons.join(' '), /跨天/, '退回 first 时仍按旧行为把创建日算成交叉')
-})
-
 test('parseArgs：--hours 显式给过才强制固定窗口（hoursExplicit）', () => {
   assert.equal(parseArgs([]).hoursExplicit, false, '默认 = 用本段会话起点，不管小时数')
   assert.equal(parseArgs(['--hours', '3']).hoursExplicit, true)
@@ -218,22 +204,6 @@ test('touchedBySession：只按时间判归属，判不出来时宁可当「是�
   // 4) 改名行判不出来 → 当「是」（漏报比多报糟）
   assert.equal(touchedBySession({ dir, paths: ['a.txt -> b.txt'], unpushedTimes: [] }, anchor), true)
 }))
-
-test('handoffVerdict：超线要交接，短会话不要，子会话不点名', () => {
-  const long = { calls: 400, turns: 10, lastReason: 'completed', depth: 0, parent: null, first: 0, last: 0 }
-  assert.equal(handoffVerdict(long, { threshold: 300, minCalls: 50 }).needed, true)
-
-  const short = { calls: 20, turns: 2, lastReason: 'completed', depth: 0, parent: null, first: 0, last: 0 }
-  assert.equal(handoffVerdict(short, { threshold: 300, minCalls: 50 }).needed, false)
-
-  const child = { calls: 400, turns: 10, lastReason: 'completed', depth: 1, parent: 'session-x', first: 0, last: 0 }
-  assert.equal(handoffVerdict(child, { threshold: 300, minCalls: 50 }).needed, false, '子会话不该被点名')
-
-  const broken = { calls: 80, turns: 3, lastReason: 'error', depth: 0, parent: null, first: 0, last: 5 * HOUR }
-  const v = handoffVerdict(broken, { threshold: 300, minCalls: 50 })
-  assert.equal(v.needed, true, '末尾未收口的长会话要交接')
-  assert.match(v.reasons.join(' '), /未收口/)
-})
 
 test('daysSpan：同一天记 1，跨天按自然日向上取整', () => {
   assert.equal(daysSpan(0, 1000), 1)
@@ -372,23 +342,22 @@ test('render：会话的 cwd 与当前目录不同树时，必须出现提示', 
   const r = {
     cwd: 'D:/other/place', hours: 12, repos: [], temp: [],
     session: {}, sessionInfo: { id: 'session-x', calls: 1, span: 1 },
-    handoff: { needed: false, exists: false, reasons: [], note: '未超线', cwdMismatch: 'D:\\dsh' },
+    handoff: { exists: false, note: '台账没有本会话交接件', cwdMismatch: 'D:\\dsh' },
     must: [], glance: [], fine: [], skipped: [],
   }
   assert.match(render(r, TEXT.zh, 'safe', TEXT.zh.verdictSafe), /记录的目录是 D:\\dsh/)
 })
 
-test('conclude：三档结论', () => {
-  assert.equal(conclude({ must: [{ text: 'x' }], handoff: { needed: false, exists: false } }).level, 'no-delete')
-  assert.equal(conclude({ must: [], handoff: { needed: true, exists: false } }).level, 'write-handoff')
-  assert.equal(conclude({ must: [], handoff: { needed: true, exists: true } }).level, 'safe')
-  assert.equal(conclude({ must: [], handoff: { needed: false, exists: false } }).level, 'safe')
+test('conclude：只看磁盘事实（交接判据已退役，不再产生 write-handoff）', () => {
+  assert.equal(conclude({ must: [{ text: 'x' }], handoff: { exists: false } }).level, 'no-delete')
+  assert.equal(conclude({ must: [], handoff: { exists: false } }).level, 'safe')
+  assert.equal(conclude({ must: [], handoff: { exists: true } }).level, 'safe')
 })
 
-test('render：结论句在最前，且三档各有自己的措辞', () => {
+test('render：结论句在最前；读数行只报数、不带判定', () => {
   const r = {
     cwd: 'D:/x', hours: 12, repos: [], temp: [],
-    session: null, sessionInfo: {}, handoff: { needed: false, exists: false, reasons: [], note: null },
+    session: {}, sessionInfo: {}, handoff: { exists: false, note: '台账没有本会话交接件' },
     must: [{ id: 'repo-dirty', text: 'repo 脏' }], glance: [], fine: [], skipped: [],
   }
   const out = render(r, TEXT.zh, 'no-delete', TEXT.zh.verdictNoDelete(1))
@@ -398,9 +367,8 @@ test('render：结论句在最前，且三档各有自己的措辞', () => {
 
   const safe = render({ ...r, must: [] }, TEXT.zh, 'safe', TEXT.zh.verdictSafe)
   assert.match(safe, /可以直接归档或删除/)
-
-  const hf = render({ ...r, must: [] }, TEXT.zh, 'write-handoff', TEXT.zh.verdictHandoff('超线（400 次 > 300）'))
-  assert.match(hf, /删之前先写交接件/)
+  assert.match(safe, /会话读数/)
+  assert.doesNotMatch(safe, /该不该交接|删之前先写交接件/, '收尾本身就是交接，输出里不该再出现这种判定')
 })
 
 /* ---------------------------------------------------------------- 交接件 */
@@ -413,7 +381,7 @@ test('buildHandoff：必须有 `原会话：` 一行（机器靠它对账）', (
     temp: [],
     session: { id, calls: 400 },
     sessionInfo: { id, calls: 400, span: 2, last: Date.now() },
-    handoff: { needed: true, exists: false, reasons: ['超线（400 次 > 300）'], note: null },
+    handoff: { exists: false, note: '台账没有本会话交接件' },
     must: [{ id: 'repo-dirty', text: 'D:/work/api → 2 已修改' }],
     glance: [], fine: [], skipped: [],
   }
@@ -423,7 +391,8 @@ test('buildHandoff：必须有 `原会话：` 一行（机器靠它对账）', (
   assert.match(text, /## 当前状态/)
   assert.match(text, /## 回滚点/)
   assert.match(text, /未提交 3/, '表格里要有可复跑的事实')
-  assert.match(text, /超线（400 次 > 300）/)
+  assert.match(text, /> 会话：400 次调用/, '件首要有会话读数')
+  assert.doesNotMatch(text, /交接判据|超线/, '不再写交接判据行')
 })
 
 test('buildHandoff：件首必须有三行状态块（契约 ③；2026-11-09 补）', () => {
@@ -432,7 +401,7 @@ test('buildHandoff：件首必须有三行状态块（契约 ③；2026-11-09 �
     cwd: 'D:/work/api', hours: 12, repos: [], temp: [],
     session: { id, calls: 400 },
     sessionInfo: { id, calls: 400, span: 2, last: Date.now() },
-    handoff: { needed: true, exists: false, reasons: [], note: null },
+    handoff: { exists: false, note: null },
     must: [], glance: [], fine: [], skipped: [],
   }
   const text = buildHandoff(r, { now: 1792448000000, task: '三行块' })
@@ -465,7 +434,7 @@ test('safeName：挡掉路径分隔符与非法字符', () => {
 test('parseArgs：未知参数 / 非法数值 / 缺值 都报错', () => {
   assert.throws(() => parseArgs(['--nope']), /unknown argument/)
   assert.throws(() => parseArgs(['--hours', '0']), /positive/)
-  assert.throws(() => parseArgs(['--threshold', '-5']), /positive/)
+  assert.throws(() => parseArgs(['--threshold', '5']), /unknown argument/, '交接阈值参数已随判据一起退役')
   assert.throws(() => parseArgs(['--repo']), /missing value/)
   assert.deepEqual(parseArgs(['--repo', 'a', '--repo', 'b', '--zh']).repos, ['a', 'b'])
   const o = parseArgs(['--handoff', '--task', 'x', '--dry-run', '--session', 'last'])
@@ -480,7 +449,7 @@ test('CLI 直接跑：退出码 0，--json 是合法 JSON 且含结论字段', (
   const out = execFileSync(process.execPath, ['bin/closeout.mjs', '--json'], { cwd: here, encoding: 'utf8' })
   const j = JSON.parse(out)
   assert.ok(Array.isArray(j.repos))
-  assert.ok(['no-delete', 'write-handoff', 'safe'].includes(j.verdict), `verdict 取值意外：${j.verdict}`)
+  assert.ok(['no-delete', 'safe'].includes(j.verdict), `verdict 取值意外：${j.verdict}`)
   assert.equal(typeof j.verdictText, 'string')
   assert.ok(Array.isArray(j.must) && Array.isArray(j.skipped))
 })
@@ -489,9 +458,11 @@ test('CLI --explain：自述给出判定顺序与覆盖开关，且不依赖会�
   const here = fileURLToPath(new URL('..', import.meta.url))
   const out = execFileSync(process.execPath, ['bin/closeout.mjs', '--explain', '--zh'], { cwd: here, encoding: 'utf8' })
   assert.match(out, /判定顺序/)
-  assert.match(out, /--threshold/)
+  assert.match(out, /会话读数|只是\*\*读数\*\*/)
   assert.match(out, /不读对话正文/)
-  assert.match(out, /sessions-handoff\.mjs/)
+  assert.match(out, /shared-handoff-dsh/)
+  assert.doesNotMatch(out, /--threshold|该不该写交接件）/)
+
   assert.ok(!/SyntaxError/.test(out), '--explain 输出不该包含语法错误')
 })
 
@@ -555,7 +526,7 @@ test('buildReport：四段齐全，且不写「原会话：」行', withTmp(asyn
     fine: [],
     skipped: [],
     session: null,
-    handoff: { needed: false, reasons: [], exists: false, dir: join(dir, 'handoffs') },
+    handoff: { exists: false, dir: join(dir, 'handoffs') },
   }
   const text = buildReport(r, { level: 'safe', blockers: 0 })
   for (const h of ['## 结论', '## 做了什么', '## 当前状态', '## 未决 / 下一步', '## 回滚点']) {
@@ -717,21 +688,13 @@ test('parseSessionLines：累计 usage 取最大值，且不碰正文', () => {
   assert.equal(m.maxTotalTokens, 5020, 'maxTotalTokens 取最大的一条')
 })
 
-test('handoffVerdict：上下文超线才算；tokenThreshold=0 时不触发', () => {
-  const meta = { calls: 10, turns: 2, lastReason: 'completed', depth: 0, parent: null, first: 0, last: 0, maxTotalTokens: 200000 }
-  assert.equal(handoffVerdict(meta, { threshold: 300, minCalls: 50 }).needed, false, '默认 0 = 关闭')
-  const v = handoffVerdict(meta, { threshold: 300, minCalls: 50, tokenThreshold: 150000 })
-  assert.equal(v.needed, true)
-  assert.match(v.reasons.join(' '), /上下文超线（200k > 150k）/)
-})
-
 test('buildHandoff：目标 / 关键文件 / 开放问题三节齐全', () => {
   const r = {
     cwd: 'D:/w', hours: 12,
     repos: [{ dir: 'D:/w', dirty: true, staged: 0, modified: 1, untracked: 0, ahead: 0, behind: 0, upstream: true, files: ['src/a.ts'] }],
     temp: [],
     sessionInfo: { id: 'session-x', calls: 10, span: 1, last: 1, title: '修登录' },
-    handoff: { needed: false, reasons: [], exists: false },
+    handoff: { exists: false },
     must: [], glance: [], fine: [], skipped: [],
   }
   const text = buildHandoff(r, { now: 1792448000000, task: 't' })
@@ -778,7 +741,7 @@ test('redactSecrets：私钥块整段替换，保留起止标记', () => {
 })
 
 test('redactSecrets：不误伤阈值与计数措辞', () => {
-  const text = '--token-threshold 150000 · 上下文 token 计数 280k · max_tokens=4096'
+  const text = '会话 400 次调用 · 上下文 token 计数 280k · max_tokens=4096'
   assert.equal(redactSecrets(text), text)
 })
 

@@ -85,7 +85,7 @@ npx dsh-closeout
 - **交接件的流程与模板不是我想的。** 来自 [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh)
   的 `handoff` 技能（作者 ming，MIT）：证据驱动、把「状态 / 证据 / 下一个决定」传下去，以及
   `progress` / `session-state` / `todo` / `verification` 那套状态文件布局。我只借流程与文档形态，没搬代码。
-- **「该不该交接」的判据来自我工作区里的 `tools/sessions-handoff.mjs`**（2026-10-14 写，数字全是实测出来的）：
+- **「该不该交接」的判据来自我工作区里的 `tools/sessions-handoff.mjs`**（2026-10-14 写，数字全是实测出来的；**该判据 2026-11-30 已随「收尾即交接」退役，v0.9.0 从代码删除**）：
   300 次调用、`min-calls` 50、末尾未收口、跨天未收口。
 - **磁盘体检和三档结论是这里新加的**：脏仓、未跟踪、未推、临时目录里的新文件，以及「只对删除设门槛」。
 

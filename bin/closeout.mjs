@@ -6,8 +6,8 @@
  *
  *   1. **答案先行**：输出第一行是判断（能不能删），清单只是依据。以前输出「3 个警告」，
  *      但被问的问题是「我该不该关」。
- *   2. **接上会话**：读 DSH 会话库的**元数据**（调用次数 / 跨天 / 末尾是否收口 / goal 是否 blocked），
- *      于是「这个会话该不该交接」有数可依。**只读事件类型与时间，不读对话正文。**
+ *   2. **接上会话**：读 DSH 会话库的**元数据**（调用次数 / 跨天 / 上下文峰值），作为**读数**印在结论下方。
+ *      **只读事件类型与时间，不读对话正文。**
  *   3. **能出交接件**：`--handoff` 直接生成骨架，把工具已知的事实（会话 id、次数、跨天、
  *      未提交的仓、临时文件）填进「当前状态」一节，只留「做了什么 / 未决 / 回滚点」给人。
  *
@@ -47,11 +47,9 @@ export function parseArgs(argv) {
     scope: 'session',
     repos: [], temp: [], hours: 12, hoursExplicit: false, json: false, strict: false, zh: false, help: false,
     session: null, sessionsDir: null, handoffs: null,
-    threshold: 300, minCalls: 50, days: 3,
     local: null, handoff: false, task: null, force: false, dryRun: false, cwdFromSession: false,
     cwd: null, report: false, reportOut: null, explain: false,
     recentMinutes: 15, maxSessions: 20, appName: 'DeepSeek Harness', profile: null, restartDir: null,
-    tokenThreshold: 0,
   }
   let args = argv
   // 子命令：`session`（默认）/ `app` / `handoff` / `report`。放在最前面，别的参数照旧。
@@ -76,9 +74,6 @@ export function parseArgs(argv) {
     else if (a === '--session') o.session = next()
     else if (a === '--sessions-dir') o.sessionsDir = next()
     else if (a === '--handoffs') o.handoffs = next()
-    else if (a === '--threshold') o.threshold = Number(next())
-    else if (a === '--min-calls') o.minCalls = Number(next())
-    else if (a === '--days') o.days = Number(next())
     else if (a === '--local') o.local = next()
     else if (a === '--handoff') o.handoff = true
     else if (a === '--task') o.task = next()
@@ -94,7 +89,6 @@ export function parseArgs(argv) {
     else if (a === '--app-name') o.appName = next()
     else if (a === '--profile') o.profile = next()
     else if (a === '--restart-dir') o.restartDir = next()
-    else if (a === '--token-threshold') o.tokenThreshold = Number(next())
     else if (a === '--json') o.json = true
     else if (a === '--strict') o.strict = true
     else if (a === '--zh' || a === '--cn') o.zh = true
@@ -103,12 +97,8 @@ export function parseArgs(argv) {
     else throw new Error(`unknown argument: ${a}`)
   }
   if (!Number.isFinite(o.hours) || o.hours <= 0) throw new Error('--hours must be a positive number')
-  if (!Number.isFinite(o.threshold) || o.threshold <= 0) throw new Error('--threshold must be a positive number')
-  if (!Number.isFinite(o.minCalls) || o.minCalls < 0) throw new Error('--min-calls must be >= 0')
-  if (!Number.isFinite(o.days) || o.days <= 0) throw new Error('--days must be a positive number')
   if (!Number.isFinite(o.recentMinutes) || o.recentMinutes <= 0) throw new Error('--recent-minutes must be a positive number')
   if (!Number.isFinite(o.maxSessions) || o.maxSessions <= 0) throw new Error('--max-sessions must be a positive number')
-  if (!Number.isFinite(o.tokenThreshold) || o.tokenThreshold < 0) throw new Error('--token-threshold must be >= 0')
   return o
 }
 
@@ -129,10 +119,6 @@ session options:
   --sessions-dir <d>  DSH session store (default: ~/.dsh/sessions)
   --handoffs <d>      handoff ledger to check against
                       (default: <workspace>/handoffs, else ~/.dsh/handoffs/<workspace>/)
-  --threshold <n>     tool calls above which a handoff is expected (default: 300)
-  --token-threshold <n>  context tokens above which a handoff is expected (default: 0 = off)
-  --min-calls <n>     below this a short session never needs a handoff (default: 50)
-  --days <n>          a session touched within n days counts as active (default: 3)
   --handoff           write a handoff skeleton (great with --task <name>)
   --task <name>       handoff file name segment (default: basename of cwd)
   --force             overwrite an existing handoff file
@@ -179,13 +165,12 @@ function selfVersion() {
  */
 export function explainText(opts) {
   const v = selfVersion()
-  const tokenLine = opts.tokenThreshold > 0 ? String(opts.tokenThreshold) : '关闭（--token-threshold 开启）'
   if (!opts.zh) {
     return `closeout ${v} — how this works (--explain)
 
 What it is
-  A read-only judge. One run answers either "can this session be archived/deleted, and does it need a
-  handoff?" (default scope) or "can the whole DSH app be closed?" (closeout app).
+  A read-only judge. One run answers either "can this session be archived or deleted?" (default scope)
+  or "can the whole DSH app be closed?" (closeout app).
 
 Where the facts come from (all read-only)
   git    git status --porcelain; rev-list --left-right --count @{u}...HEAD
@@ -196,24 +181,24 @@ Where the facts come from (all read-only)
   attribution  tool/call **arguments** only (write/edit file_path, absolute paths in pwsh write
           commands): decides which repos / scratch files belong to THIS session, so another
           session's leftovers are listed but never counted. Message bodies are never read.
-  ledger <workspace>/handoffs (else ~/.dsh/handoffs/<workspace>/): when a handoff is needed, is there a file claiming this session ('原会话：' line)
+  ledger <workspace>/handoffs (else ~/.dsh/handoffs/<workspace>/): whether a handoff file already
+          claims this session (an '原会话：' line). Reported as a readout, never as a criterion.
   gates  --local <dir>: that workspace's rules-lock / root-registry / rules-audit, only if present
 
 Decision order (session scope)
   1. any blocker touched by THIS session (dirty repo / untracked / unpushed / new scratch files)
      -> "archive, but do not delete"
-  2. need a handoff?  calls > ${opts.threshold} (--threshold)
-                 or  calls >= ${opts.minCalls} and last turn not completed (--min-calls)
-                 or  goal blocked
-                 or  crossed a calendar day without closing
-                 or  context > ${tokenLine}
-  3. handoff needed but no matching file in the ledger -> "write the handoff first"
-  4. none of the above -> "safe to archive"
-  Child sessions (depth > 0 or with a parent) are never flagged; 0 calls / 0 turns never count.
+  2. none of the above -> "safe to archive or delete"
+
+  Session length (calls / days / context) and the handoff ledger are READOUTS, not criteria.
+  Running closeout already means you are wrapping up, so this tool does not answer "does this
+  session need a handoff?". The old 300-call / unfinished-turn / goal-blocked / cross-day criteria
+  were retired on 2026-11-30 (disproven by a 617-session review on 2026-10-30); see
+  ~/.dsh/lessons/working-practices.md.
 
 Every judgement has an override
-  --threshold N · --min-calls N · --token-threshold N · --hours N · --temp/--repo · --handoffs DIR
-  --local DIR · --json (machine readable) · --strict (exit 1 when something must be handled)
+  --hours N · --temp/--repo · --handoffs DIR · --local DIR · --json (machine readable)
+  --strict (exit 1 when something must be handled)
 
 Where the artifacts go (workspace contract)
   A workspace root is the first directory up from cwd that has handoffs/; when no directory on the way
@@ -233,7 +218,7 @@ What it deliberately never does
   return `closeout ${v} —— 行为自述（--explain）
 
 它是什么
-  只读判定器。跑一次，回答两件事之一：「这个会话能不能归档 / 删除、该不该写交接件」（默认口径），
+  只读判定器。跑一次，回答两件事之一：「这个会话能不能归档 / 删除」（默认口径），
   或者「整个 DSH 能不能退出」（closeout app）。
 
 数据从哪来（全部只读）
@@ -245,23 +230,22 @@ What it deliberately never does
          —— 不读对话正文
   归属   只读 tool/call 的**参数**（write/edit 的 file_path、pwsh 写命令里的绝对路径）：
          判断哪些仓 / 临时文件是**这个会话**弄的；别的会话留下的照实列出但不计入 —— 正文不读
-  台账   <工作区>/handoffs（没有则 ~/.dsh/handoffs/<工作区名>/）：判定该交接时，是否已有声明本会话的交接件（认「原会话：」一行）
+  台账   <工作区>/handoffs（没有则 ~/.dsh/handoffs/<工作区名>/）：是否已有声明本会话的交接件（认「原会话：」一行）
+         —— 只作**读数**，不作判据
   本机门 --local <dir>：该工作区的 规则锁 / 根级登记 / 规则审计，文件存在才跑
 
 判定顺序（会话口径）
   1. 有**本会话碰过**的 blocker（脏仓 / 未跟踪 / 未推 / 临时目录里刚写出来的文件）→「可以归档；先别删」
-  2. 该不该交接：calls > ${opts.threshold}（--threshold）
-              或 calls ≥ ${opts.minCalls} 且末尾未收口（--min-calls）
-              或 goal blocked
-              或 跨自然日且未收口
-              或 上下文 > ${tokenLine}
-  3. 该交接、但台账里没有对应的交接件 →「删之前先写交接件」
-  4. 都没有 →「可以归档」
-  子会话（depth > 0 或有 parent）不点名；0 调用 0 轮的不算。
+  2. 都没有 →「可以归档或删除」
+
+  会话长度（调用次数 / 跨天 / 上下文）与台账有无，都只是**读数**，不参与结论：
+  跑收尾本身就是在交接，所以本工具不回答「该不该写交接件」。
+  300 次 / 末尾未收口 / goal blocked / 跨天 四条判据 2026-11-30 退役
+  （2026-10-30 全库 617 会话复核已证伪，证据见 ~/.dsh/lessons/working-practices.md）。
 
 每条判据都能覆盖
-  --threshold N · --min-calls N · --token-threshold N · --hours N · --temp / --repo · --handoffs DIR
-  --local DIR · --json（机读）· --strict（有必须处理项时退出码 1）
+  --hours N · --temp / --repo · --handoffs DIR · --local DIR · --json（机读）
+  --strict（有必须处理项时退出码 1）
 
 产物落在哪（工作区契约）
   工作区根 = 从 cwd 往上，第一处有 handoffs/ 的目录；没有就取最近的 AGENTS.md / .git 那层。
@@ -276,9 +260,9 @@ What it deliberately never does
   不提交、不推送、不删除、不重启、不改文件（除非你显式要 --handoff / --report-out）。
   它给的是「结论 + 清单 + 可复跑的下一步」，不是替你执行。
 
-判据从哪来
-  阈值 300 / 50 与五条判据来自本机工作区 tools/sessions-handoff.mjs（有实测依据）；
-  交接件的流程与模板来自 shared-handoff-dsh（MIT）。详见 README「来源与借鉴」。
+来源
+  阈值与四条交接判据已退役（见上）；交接件的流程与模板来自 shared-handoff-dsh（MIT）。
+  详见 README「来源与借鉴」。
 `
 }
 
@@ -312,16 +296,12 @@ function main(argv) {
   runSession(opts, cwd0)
 }
 
-/** 关本会话的自检（默认口径）：会话元数据 + 交接判定 + 该目录的磁盘事实。 */
+/** 关本会话的自检（默认口径）：会话读数 + 该目录的磁盘事实。 */
 function runSession(opts, cwd0) {
   const t = opts.zh ? TEXT.zh : TEXT.en
   const r = collect(opts, cwd0)
   const v = conclude(r)
-  const verdictText = v.level === 'no-delete'
-    ? t.verdictNoDelete(v.blockers)
-    : v.level === 'write-handoff'
-      ? t.verdictHandoff(r.handoff.reasons.join(' / ') || `${r.sessionInfo.calls} 次调用`)
-      : t.verdictSafe
+  const verdictText = v.level === 'no-delete' ? t.verdictNoDelete(v.blockers) : t.verdictSafe
 
   const payload = {
     verdict: v.level,
@@ -332,7 +312,7 @@ function runSession(opts, cwd0) {
     temp: r.temp,
     session: r.session,
     sessionInfo: r.sessionInfo,
-    handoff: { needed: r.handoff.needed, reasons: r.handoff.reasons, exists: r.handoff.exists, dir: r.handoff.dir },
+    handoff: { exists: r.handoff.exists, dir: r.handoff.dir },
     workspace: r.workspace,
     must: r.must.map((m) => ({ text: m.text, next: m.next ?? null })),
     glance: r.glance.map((m) => ({ text: m.text, next: m.next ?? null })),

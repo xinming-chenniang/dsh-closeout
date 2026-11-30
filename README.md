@@ -8,7 +8,7 @@
 
 | 子命令 | 回答的问题 | 什么时候跑 |
 |---|---|---|
-| `closeout`（默认，等价 `closeout session`） | **这个会话**能不能关、该不该写交接件 | 归档 / 删除一个对话之前 |
+| `closeout`（默认，等价 `closeout session`） | **这个会话**能不能归档 / 删除 | 归档 / 删除一个对话之前 |
 | `closeout app` | **整个 DSH** 能不能退、下次启动会不会起不来 | 退出应用 / 重启宿主之前 |
 
 两个口径刻意不合并：会话口径答的是"这段工作落盘了没"，应用口径答的是"这个应用退得掉吗"。
@@ -18,7 +18,7 @@
 > 拆到独立插件 `dsh-button`；它 spawn 本包 CLI 出结论，未安装本包时降级提示。
 
 ```bash
-npx dsh-closeout --zh        # 关本会话：能不能归档/删除、该不该交接
+npx dsh-closeout --zh        # 关本会话：能不能归档 / 删除
 npx dsh-closeout app --zh    # 关 DSH：能不能退、退之前确认什么
 ```
 
@@ -30,7 +30,7 @@ $ closeout --zh
 ────────────────────────────────────────────
 结论：✗ 可以归档；先别删 —— 还有 2 件东西只活在磁盘上
 
-该不该交接：! 该写：超线（401 次 > 300）
+会话读数：台账没有本会话交接件
 
 必须处理：2
   ✗ D:\work\api → 1 已修改 / 2 未跟踪
@@ -74,9 +74,8 @@ $ closeout app --zh
 | 未提交改动 | `git status --porcelain`：XY 位拆暂存 / 修改 / 未跟踪；**只报本会话的工具调用里碰过的仓**（别的会话留下的 → 明说不计入） | 本会话碰过且有改动 → **必须处理** |
 | 相对上游领先 / 落后 | `git rev-list --left-right --count @{u}...HEAD`；未推提交看**提交时间**是否落在本会话 | 本会话的 ahead → **必须处理**；别人留下的 → 不计入；behind → 顺手看一眼；**没配上游 → 没查的**（不假装同步） |
 | 临时目录里本会话刚写出来的文件 | 窗口起点 = 本会话起点（**最早一条 `turn/start`**，多轮会话覆盖全部轮次）；**归属** = 本会话工具调用参数里写过的路径；跳过 `_` 前缀目录与 `node_modules/.git/_trash/__pycache__/.venv/dist/build/target`，按新→旧取前 12 个 | 本会话写的 → **必须处理**；同窗口别人写的 → 「不用管」里明说 |
-| 会话长度与收口状态 | 读 DSH 会话库的**事件计数与时间**：调用数 / 跨天（按本段）/ `turn/end` 的 `reason.kind` / goal blocked | 只影响「该不该交接」 |
-| 上下文占用 | `assistant/message` 的 `usage.totalTokens` 取最大值（只读计数，不读正文） | 给了 `--token-threshold` 且超线 → 该交接；不给只显示「上下文 280k」 |
-| 交接件是否已有 | 扫 `handoffs/*.md`，开头 15 行有「非单会话收口」的跳过，只认 `原会话：session-…` 一行 | 该写而没写 → **必须处理** |
+| 会话长度（读数） | 读 DSH 会话库的**事件计数与时间**：调用数 / 跨天（按本段）/ `usage.totalTokens` 峰值（只读计数，不读正文） | **只显示、不参与结论** —— 收尾本身就是交接 |
+| 交接件是否已有 | 扫 `handoffs/*.md`，开头 15 行有「非单会话收口」的跳过，只认 `原会话：session-…` 一行 | **只作读数**（「台账已有 / 没有本会话交接件」） |
 | 本机侧的门（可选） | `--local <工作区>`：`rules-lock.mjs` / `hygiene-structure.mjs` / `rules-audit.js`；脚本不存在 → 没查的 | 违规 / 有锁 → 顺手看一眼 |
 
 **它不读什么**（刻意的）：
@@ -85,27 +84,25 @@ $ closeout app --zh
 - ❌ **atime** —— Windows 上通常被关掉，读不出"这个脚本跑过没"，所以只给 `.ps1/.sh/.py/.mjs` 标 `[脚本]`；
 - ❌ **不替你提交、不删文件** —— 只给可复制的命令，动作留给你。
 
-### 结论只有三档
+### 结论只有两档（只对「删除」设门槛）
 
 | 结论 | 含义 | 依据 |
 |---|---|---|
-| `可以直接归档或删除` | 没有未落盘的东西，也不需要交接 | 必须处理为空且交接件已齐 |
-| `可以归档；删之前先写交接件` | 归档可逆，删除不可逆 | 该交接但交接件不存在 |
+| `可以直接归档或删除` | 没有本会话留下的、只活在磁盘上的东西 | 必须处理为空 |
 | `可以归档；先别删` | 还有东西只活在磁盘上 | 脏仓 / 没推的提交 / 临时文件 |
 
-**只对「删除」设门槛**：归档可逆，删除不可逆。
+归档可逆，删除不可逆 —— 工具只拦「删除」这一侧。
 
-### 该不该写交接件：五条判据
+### 不再判断「该不该交接」（v0.9.0，2026-11-30）
 
-抄自工作区 `tools/sessions-handoff.mjs`（有实测依据），不另立一套：
+**用这个技能就是在交接会话**，所以工具不再回答「要不要写交接件」。调用数 / 跨天 / 上下文 /
+台账有无都只印成一行「会话读数」，不参与结论、也不产生必须处理项。
 
-1. 调用数 > `--threshold`（默认 300）；
-2. 调用数 ≥ `--min-calls`（默认 50）且末尾 `turn/end` 的 reason 不是 `completed`；
-3. goal 处于 blocked；
-4. 调用数 ≥ 50、跨自然日、且末尾未收口（与第 2 条去重）；
-5. 上下文占用 > `--token-threshold`（**默认关闭**：模型窗口 128k / 200k / 1M 差异太大，硬编码会误报；按你模型的窗口取 50%–75%）。
-
-子会话（`delegationDepth > 0` 或有 parent）不点名；0 调用 0 轮的会话不算。
+历史上这里有五条判据（抄自本机 `tools/sessions-handoff.mjs`：300 次调用、末尾未收口、goal blocked、
+跨天未收口、上下文超阈值）。2026-10-30 全库 617 会话复核已证伪 —— 跑到 300 次时上下文已 397K/487K，
+20 万 token 不是成本拐点（真正拐点在 40 万以上）—— 判定退役；v0.9.0 把代码里的默认值与
+`--threshold` / `--min-calls` / `--token-threshold` / `--days` 四个参数一并删除。
+证据：`~/.dsh/lessons/working-practices.md`「为什么曾设约 300 次」。
 
 ### 交接件与收尾报告（产物形态由**工作区**决定）
 
@@ -184,7 +181,7 @@ app 口径目前**没有按钮**：`dsh-button` 的面板把命令拼死成 `--j
 | 步骤 | 做什么 | 入口 |
 |---|---|---|
 | ① 收尾·同步 | 改一处就 commit，push 可以攒；本工具只**探测**工作区的 `tools/dsh-sync.*` 并提示，不调用 | `tools/dsh-sync.ps1 status/push` |
-| ② 收尾·体检 | 未提交 / 未推 / tmp 新文件 / 该不该交接 | `closeout --zh` |
+| ② 收尾·体检 | 未提交 / 未推 / tmp 新文件 / 会话读数 | `closeout --zh` |
 | ③ 收尾·交接 | 有 `handoffs/` 的工作区：出交接件骨架 | `closeout --handoff --task <任务名>` |
 | ③ 收尾·报告 | 没有台账的工作区：六节报告（结论 / 做了什么 / 当前状态 / 未决 / 收尾·同步 / 回滚点） | `closeout --report [--report-out <文件>]` |
 | ④ 退出 DSH | 待重启 / 未收口会话 / profile 完整性 | `closeout app --zh` |
@@ -225,7 +222,6 @@ closeout session --zh                     # 显式写出口径（等价默认）
 closeout --repo ../api --repo ../web      # 指定仓库（可重复）
 closeout --temp ./scratch --hours 6       # 指定临时目录，并强制固定 6 小时窗口（默认看"本段会话起点"）
 closeout --session <id>                   # 指定会话（默认 $DSH_SESSION_ID，其次"最近写入的那个"）
-closeout --token-threshold 150000          # 上下文超 150k 也算该交接（默认 0 = 只显示不判）
 closeout --cwd D:\dsh                     # 指定要检查的工作目录
 closeout --local D:\dsh                   # 额外跑那个工作区自己的门
 closeout --handoff --task 收尾工具         # 生成交接件骨架（有 handoffs/ 的工作区）
@@ -254,7 +250,7 @@ session 口径：
               "dirty": true, "ahead": 0, "behind": 0, "upstream": true, "files": ["src/router.ts"] }],
   "temp":  [{ "dir": "D:/work/tmp", "files": [{ "path": "D:/work/tmp/probe.ts", "mtime": 0, "size": 3072 }] }],
   "sessionInfo": { "id": "session-…", "calls": 401, "span": 2, "guessed": false },
-  "handoff": { "needed": true, "reasons": ["超线（401 次 > 300）"], "exists": false },
+  "handoff": { "exists": false, "dir": "D:/work/handoffs" },
   "must": [{ "text": "…", "next": null }], "glance": [], "fine": ["…"], "skipped": ["…"]
 }
 ```
@@ -310,18 +306,17 @@ app 口径（多 `scope`，没有 repo / handoff）：
 - **没有借代码**：那个包只有插件入口与技能文档（`lib/index.js` + `skills/`），不含磁盘体检与判定逻辑；
   本仓库零依赖、没有 vendored 代码。
 
-**2. 「该不该交接」的判据 —— 来自本机工作区**
+**2. 曾经的「该不该交接」判据 —— 已退役（v0.9.0）**
 
-- 来源：`D:\dsh\tools\sessions-handoff.mjs`（2026-10-14 建，文件头记着实测依据）与
-  `D:\dsh\handoffs\README.md`。
-- 借的是：阈值 300 / `--min-calls` 50、末尾未收口、跨天未收口、只有 work 事件算活跃、
-  `> 已完结` 台账核对。
-- `lib/session.mjs#handoffVerdict` 是这套判据的移植，**数字没有改**。那两个本机文件不在本仓库里。
+- 那五条判据来自本机 `D:\dsh\tools\sessions-handoff.mjs`（2026-10-14）与 `D:\dsh\handoffs\README.md`：
+  300 次调用、末尾未收口、goal blocked、跨天未收口、上下文阈值。
+- 2026-10-30 实测复核后退役（见上文「不再判断该不该交接」），v0.9.0 从代码里删净；
+  现在只保留**台账核对**（`原会话：` 行）作为读数。
 
 **3. 本工具自己加的**
 
 - 磁盘侧体检：脏仓 / 未跟踪 / 未推 / 临时目录里刚写出来的文件；
-- 三档结论，且**只对「删除」设门槛**（归档可逆，删除不可逆）；
+- 两档结论，且**只对「删除」设门槛**（归档可逆，删除不可逆）；
 - `closeout app` 口径：待重启标记、profile 完整性、运行实例；
 - 「只做判定，不执行交接 / 删除 / 提交 / 重启」的边界。
 
@@ -338,7 +333,7 @@ app 口径（多 `scope`，没有 repo / handoff）：
 
 | 插件 | 它做什么 | 关系 |
 |---|---|---|
-| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` 技能；把会话导出成交接文档并接上任务状态 | **互补**：它执行交接，本工具判断"该不该交接"并出骨架 |
+| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` 技能；把会话导出成交接文档并接上任务状态 | **互补**：它执行交接，本工具出交接件骨架并做磁盘体检 |
 | [`@ericality/dsh-handoff`](https://www.npmjs.com/package/@ericality/dsh-handoff) | `/handoff`：持久化改动、存进度、出新会话续接提示 | 同类（交接），无磁盘体检 |
 | `snow-The/dsh-session-handoff`、`yangyizhu8/dsh-session-handoff` | 社区 session handoff 插件（GitHub 安装，npm 无包） | 同类（交接） |
 | [`dsh-session-manager`](https://www.npmjs.com/package/dsh-session-manager) | 会话删/归档/移动/tag/批量；删除不可逆且必确认 | **互补**：它执行删除/归档，本工具给"能不能关"的依据 |
@@ -359,10 +354,10 @@ app 口径（多 `scope`，没有 repo / handoff）：
 **dsh-closeout = 关闭前的判定器**。它不替你交接（用 `shared-handoff-dsh` / `@ericality/dsh-handoff`）、
 不替你删会话（用 `dsh-session-manager`）、不自动 commit/push（用 `dsh-sync` / `dsh-git` / `dsh-turnsnap`）、
 不做归档找回（用 `dsh-archived-chats`）、不重启宿主（用 `dsh-plugin-restart`）。
-它只回答两组问题：**会话能不能关、要不要交接；应用能不能退、下次起不起得来**，并给出可复跑的清单。
+它只回答两组问题：**会话能不能归档 / 删除；应用能不能退、下次起不起得来**，并给出可复跑的清单。
 
-**它唯一不重复的部分**：临时目录里"刚写出来的文件"、会话该不该交接、关 DSH 前的待重启与 profile 完整性，
-以及两侧各自的三档结论。其余（脏仓、未推送）是 git 常识 —— 如果你只需要那两条，用 `git-leave` 更合适。
+**它唯一不重复的部分**：临时目录里"刚写出来的文件"、会话读数、关 DSH 前的待重启与 profile 完整性，
+以及两侧各自的结论档位。其余（脏仓、未推送）是 git 常识 —— 如果你只需要那两条，用 `git-leave` 更合适。
 
 ## 已知边界
 
@@ -372,8 +367,8 @@ app 口径（多 `scope`，没有 repo / handoff）：
 - **"写了没跑过的脚本"只做标注、不做判断**：文件系统上没有可靠判据（Windows 上 atime 通常被关掉，
   "从未被执行"读不出来）。标 `[脚本]` 让人自己确认 —— 标出来比假装查过诚实。
 - **会话统计是"这个会话"，不是"这个仓库"**：换了会话 id 就是另一份账。
-- **token 判据默认关闭**：`--token-threshold` 不给时只显示「上下文 xk」、不参与结论 ——
-  不同模型窗口（128k / 200k / 1M）差异太大，硬编码一个值必然误报。
+- **上下文只显示、不判**：`--token-threshold` 已在 v0.9.0 删除 —— 不同模型窗口（128k / 200k / 1M）
+  差异太大，硬编码阈值必然误报；要看就自己读会话行里的「上下文 xk」。
 - **app 口径的进程归属只到映像名**：`tasklist` 不给父子关系，分不出哪些子进程是某个终端 / 后台 job 拉起的；
   那些状态只能进 UI 看。
 - **profile 检查只覆盖 Node 包解析**：`link:` 目标、`node_modules`、bundles 一致性；不校验配置内容是否"合理"。

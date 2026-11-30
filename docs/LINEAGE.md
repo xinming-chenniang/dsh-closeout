@@ -31,8 +31,8 @@
 
 | 决策 | 唯一来源（应然） | 现在实际上写在哪 |
 |---|---|---|
-| 阈值 300 / min-calls 50 | `dsh-closeout` 的 `parseArgs` 默认值（`--explain` 会打印） | 本仓库 + `sessions-length.js` + `sessions-handoff.mjs` + `sessions-closeout.mjs` + `AGENTS.md` |
-| 五条交接判据 | `lib/session.mjs#handoffVerdict` | 同上（3 份实现） |
+| ~~阈值 300 / min-calls 50~~ | 原唯一来源是 `dsh-closeout` 的 `parseArgs` 默认值；**2026-11-30 起判定退役、v0.9.0 从代码删除** | 只剩 3 个本机脚本（`sessions-length.js` / `sessions-handoff.mjs` / `sessions-closeout.mjs`）里的旧数字；`AGENTS.md` 的旧条款已删 |
+| ~~五条交接判据~~ | 原 `lib/session.mjs#handoffVerdict`；**v0.9.0 已删除**，不再有「唯一来源」 | 只剩本机 3 个脚本的旧实现 |
 | 交接件的章节结构 | 第三方 `shared-handoff-dsh` 的 `handoff` 技能（流程）+ 本仓库 `lib/handoff.mjs`（落地） | `handoffs/README.md`、本仓库 README、插件技能，共 3 处描述 |
 | 磁盘体检项 | `lib/checks.mjs#collect` | 本仓库 + `sessions-closeout.mjs` |
 | 本机门（规则锁 / 根级 / 审计） | 工作区 `tools/rules-*.mjs` | 只在 `--local` 时被调用 |
@@ -72,8 +72,7 @@
 |---|---|---|
 | 你说「收尾」/「收口」 | 技能触发三步：体检 → 处置 → 报告 | 不触发就不跑 |
 | 手动跑 CLI | 三档结论 + 必须处理清单 | `--strict` 才影响退出码；不加永远 exit 0 |
-| 调用数 > 300 | 建议写交接件 | `--threshold N`，或改默认值 |
-| 上下文 > 阈值 | 建议写交接件 | 默认关闭，`--token-threshold` 才启用 |
+| ~~调用数 > 300 / 上下文 > 阈值~~ | **2026-11-30 起不再提示**：收尾即交接，只印「会话读数」 | 无需关闭（判据与参数都已删除） |
 | 定时 / 后台 | **没有** | 无计划任务、无按钮钩子（10-22 已移除） |
 
 ## 7. 2026-11-09：本机卸载 `shared-handoff-dsh`（决策记录）

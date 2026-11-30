@@ -13,7 +13,7 @@
 | `--temp <dir>` / `--repo <dir>` | 指定临时目录 / 仓（可重复；默认 `./tmp` 与当前目录的一级仓） |
 | `--hours N` | **强制**固定 N 小时窗口（默认按本段会话起点） |
 | `--local <dir>` | 连带跑该工作区自己的门 |
-| `--threshold N` / `--min-calls N` / `--token-threshold N` | 交接判据的覆盖开关（默认 300 / 50 / 0 = 关） |
+| `--threshold N` / `--min-calls N` / `--token-threshold N` | ~~交接判据的覆盖开关~~ **2026-11-30 已删除**：交接判据退役（收尾即交接），传了会报 `unknown argument` |
 | `--json` / `--strict` / `--explain` | 机读 / 有必须处理项时退出码 1 / 打印它自己的判定规则 |
 
 退出码：正常 `0`；`--strict` 且有必须处理项 `1`；参数错误 `2`。

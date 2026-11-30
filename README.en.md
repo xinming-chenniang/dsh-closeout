@@ -1,6 +1,6 @@
 # dsh-closeout
 
-> Run this **before** you archive or delete an AI coding session: what still lives only on disk — and does this session need a handoff?
+> Run this **before** you archive or delete an AI coding session: what still lives only on disk — can this session be closed?
 
 > If it helps, a ⭐ star is appreciated. Bugs and requests: [open an issue](https://github.com/xinming-chenniang/dsh-closeout/issues) or email xinming-chenniang@qq.com.
 
@@ -8,7 +8,7 @@ A zero-dependency CLI plus a skill (agent instructions). **Two scopes, verdict f
 
 | Subcommand | Answers | Looks at |
 |---|---|---|
-| `closeout` (default, = `closeout session`) | can **this session** be closed; does it need a handoff note | session metadata (calls / day span / last turn / goal blocked), dirty & unpushed repos, fresh scratch files |
+| `closeout` (default, = `closeout session`) | can **this session** be archived or deleted | dirty & unpushed repos, fresh scratch files; call count / day span / context are printed as a readout only |
 | `closeout app` | can **DSH itself** exit; will the next start come up | running instances, pending-restart marker, session-store closure, profile bundle integrity |
 
 > **No buttons/UI in this package** (since 2026-10-21): the composer buttons (continue / wrap-up / follow-suggestions /
@@ -16,7 +16,7 @@ A zero-dependency CLI plus a skill (agent instructions). **Two scopes, verdict f
 > when it is not installed.
 
 ```bash
-npx dsh-closeout        # close this session: archive/delete verdict + handoff check
+npx dsh-closeout        # close this session: archive/delete verdict
 npx dsh-closeout app    # close DSH itself: can I exit, what to confirm first
 ```
 
@@ -25,7 +25,7 @@ closeout — pre-close checks · session ba7ea134 · 101 tool calls · 1 day(s) 
 ────────────────────────────────────────────
 Verdict: ✗ archive is fine; do NOT delete — 2 item(s) still only live on disk
 
-Handoff: ! needed: over the threshold (101 calls > 300)
+Session readout: no handoff file claims this session
 
 Must handle: 2
   ✗ D:\work\api → 1 modified / 2 untracked
@@ -47,8 +47,9 @@ Things that actually happened in my own sessions:
 3. The same script silently no-op'd under a scheduler because it had no BOM — `exit 0`, no log, nothing done.
 4. By the 400th tool call I no longer remembered what was left undone; closing the window erased it.
 
-The first three are disk facts, so they became a command. The fourth isn't — but the tool can still tell you
-*this session is long enough to deserve a handoff note*, and generate its skeleton.
+The first three are disk facts, so they became a command. The fourth isn't, so the tool prints the session
+length as a **readout** — it no longer argues about whether a handoff note is "deserved" (v0.9.0) — and can
+still generate the handoff skeleton on request.
 
 ## Wrap-up flow (2026-10-21)
 
@@ -58,7 +59,7 @@ The older Chinese words «收口» (check step) and «收工» (sync step) are n
 | Step | What | Entry |
 |---|---|---|
 | ① sync | commit as you go; push can wait | `tools/dsh-sync.ps1 status/push` (probed, never called) |
-| ② check | uncommitted / unpushed / fresh scratch files / handoff needed | `closeout --zh` |
+| ② check | uncommitted / unpushed / fresh scratch files / session readout | `closeout --zh` |
 | ③ handoff | skeleton for the next session | `closeout --handoff --task <name>` |
 | ④ report | four-section wrap-up report | `closeout --report` |
 | ⑤ exit DSH | pending restart / unfinished sessions / profile integrity — **the other scope**, only when closing the whole app | `closeout app --zh` |
@@ -73,10 +74,12 @@ Not built from nothing. Three layers, spelled out so this does not later get cal
    "transfer state, proof, and the next decision", and the `progress` / `session-state` / `todo` /
    `verification` state-file layout. Flow and document shape only — **no code was copied**; this repo has zero
    dependencies and vendors nothing.
-2. **"Should this session hand off?" criteria — borrowed from the author's local DSH workspace.** From
-   `tools/sessions-handoff.mjs` and `handoffs/README.md` (2026-10-14): the 300-call threshold, `--min-calls` 50,
-   unfinished last turn, cross-day, work-events-only activity, and the handoff ledger. `lib/session.mjs#handoffVerdict`
-   is a port of those rules with the numbers unchanged.
+2. **The retired "should this session hand off?" criteria — borrowed from the author's local DSH workspace,
+   then retired.** Those rules came from `tools/sessions-handoff.mjs` and `handoffs/README.md` (2026-10-14):
+   300 calls, `--min-calls` 50, unfinished last turn, cross-day, context threshold. A 617-session review on
+   2026-10-30 disproved them (300 calls is reached long after the context is already huge), and v0.9.0 removed
+   them from the code: running closeout *is* the wrap-up, so the tool no longer judges whether one is needed.
+   Only the ledger check survives, as a readout.
 3. **Everything else belongs to this project**: disk-side checks (dirty / untracked / unpushed / freshly written
    scratch files), the three-tier verdict with a gate only on **deletion**, the `closeout app` checks (pending
    restart, profile integrity, running instances), and the "judge only, never act" boundary.
@@ -91,16 +94,16 @@ Maps: [docs/LINEAGE.md](docs/LINEAGE.md) (which sibling tool owns which decision
 | [`git-leave`](https://github.com/mrnossiom/git-leave) | Rust CLI (`git leave`): dirty worktrees, branches ahead of upstream, branches with no upstream; multithreaded crawl | **finer-grained on git hygiene** (per-branch). This tool only summarises per repo |
 | [`pendector`](https://github.com/thaim/pendector) | Rust CLI: multi-directory scan, TOML config, JSON, Slack webhook | broader; this tool trades that for **zero install** (`npx`) and no config |
 | Platform stop hooks (e.g. Claude Code's `decision: block`) | run a script when a session ends, can block the stop | a stronger form of "you cannot forget"; this tool is run on demand, triggered by the skill |
-| Session-handoff plugins (`dsh-handoff*`) | export the session into a handoff document | complementary: they record *what happened*, this one decides *whether you need one* and what is still only on disk |
+| Session-handoff plugins (`dsh-handoff*`) | export the session into a handoff document | complementary: they record *what happened*; this one reports what is still only on disk and builds the skeleton |
 
-**What is not duplicated here**: the scratch-directory check, the "should this session get a handoff" judgement,
-and the three-level verdict. Everything else (dirty tree, unpushed commits) is git common sense.
+**What is not duplicated here**: the scratch-directory check, the session readout (calls / days / context),
+and the deletion-only verdict. Everything else (dirty tree, unpushed commits) is git common sense.
 
 ### Neighbouring DSH plugins
 
 | Plugin | What it does | Relation |
 |---|---|---|
-| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` skills: export the session and bind a task | **complementary**: it performs the handoff; this tool decides whether one is needed and builds the skeleton |
+| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` skills: export the session and bind a task | **complementary**: it performs the handoff; this tool builds the skeleton and checks what is still only on disk |
 | [`@ericality/dsh-handoff`](https://www.npmjs.com/package/@ericality/dsh-handoff) | `/handoff`: persist changes, save progress, emit a continuation prompt | same space (handoff), no disk check |
 | `dsh-session-handoff` (community) | session handoff plugins, GitHub-installed | same space (handoff) |
 | [`dsh-session-manager`](https://www.npmjs.com/package/dsh-session-manager) | delete / archive / move / tag sessions; delete is irreversible and always confirmed | **complementary**: it does the deleting; this tool gives the "can I close" evidence |
@@ -110,7 +113,7 @@ and the three-level verdict. Everything else (dirty tree, unpushed commits) is g
 
 **Scope**: dsh-closeout is a **close-out verdict tool**. It does not perform handoffs (use the handoff plugins),
 delete sessions (use `dsh-session-manager`), auto-commit/push (use `dsh-sync` / `dsh-git` / `dsh-turnsnap`),
-or restore archives (use `dsh-archived-chats`). It answers two questions — *can I close*, *does this need a handoff* —
+or restore archives (use `dsh-archived-chats`). It answers one question — *can I archive or delete this session* —
 and prints a re-runnable checklist.
 
 ## What it checks
@@ -153,7 +156,6 @@ closeout                                  # close this session (default); auto-d
 closeout --repo ../api --repo ../web      # explicit (repeatable)
 closeout --temp ./scratch --hours 6       # custom scratch dir + force a fixed 6h window
 closeout --session <id>                   # default: $DSH_SESSION_ID, else the most recent one
-closeout --token-threshold 150000          # context tokens above which a handoff is expected (default 0 = off)
 closeout --local D:\dsh                   # also run that workspace's own gates
 closeout --handoff --task "wrap up"       # write a handoff skeleton
 closeout --report                         # print a wrap-up report skeleton

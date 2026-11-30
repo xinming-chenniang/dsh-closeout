@@ -8,10 +8,10 @@
 
 ```bash
 $ closeout --explain --zh
-closeout 0.8.0 —— 行为自述（--explain）
+closeout 0.9.0 —— 行为自述（--explain）
 
 它是什么
-  只读判定器。跑一次，回答两件事之一：「这个会话能不能归档 / 删除、该不该写交接件」（默认口径），
+  只读判定器。跑一次，回答两件事之一：「这个会话能不能归档 / 删除」（默认口径），
   或者「整个 DSH 能不能退出」（closeout app）。
 ...
 ```
@@ -19,23 +19,22 @@ closeout 0.8.0 —— 行为自述（--explain）
 自述里覆盖了：数据从哪来、判定顺序、每条判据的覆盖开关、它故意不做什么。
 **如果自述和本文不一致，以自述为准**（它读的是代码里的实际默认值），然后改本文。
 
-## 1. 判据 → 代码 → 复跑证据
+## 1. 检查项 → 代码 → 复跑证据
+
+> **为什么没有「该不该交接」这一行了**：2026-11-30 用户定「收尾本身就是交接」，四条判据
+> （300 次 / 末尾未收口 / goal blocked / 跨天）退役，代码在 v0.9.0 删净；会话长度只当读数。
 
 | 判据 | 代码位置 | 复跑（在仓库根） | 期望 |
 |---|---|---|---|
 | 脏仓 / 未跟踪 / 未推 | `lib/git.mjs#gitStatus` + `lib/checks.mjs#touchedByCalls` | `git status --porcelain` 对照输出；`closeout --json \| grep touchedBySession` | 修改/未跟踪分开计数；**只把本会话工具调用碰过的仓算 blocker**，其余写明「不计入」 |
 | 本会话碰过哪些路径 | `lib/session.mjs#collectCallRefs` | `closeout --json \| grep -c '"tool/call"'`（读了才能判） | 只读 `tool/call.data.arguments`；write/edit 的 file_path + pwsh 里带写 cmdlet 的绝对路径；不收 `>`（只读查询会误判） |
 | 临时目录「刚写出来」的文件 | `lib/files.mjs#listRecentFiles` + `lib/checks.mjs` 归属过滤 | `closeout --temp . --json` | 窗口 = 本会话起点（**最早一条 `turn/start`**；显式 `--hours N` 才改成固定小时窗）；归属 = 本会话工具调用写过的路径；数量是**本会话写的总数**，明细只列 12 个 |
-| 调用数超线 | `lib/session.mjs#handoffVerdict` | `closeout --json \| grep -A3 sessionInfo` | `calls > 300` 时 reasons 含「超线」 |
-| 末尾未收口 | 同上 | 同上 | `lastReason !== 'completed'` 且 calls ≥ 50 |
-| 跨自然日未收口 | 同上 | 同上 | 按**本段**（`segStart`，没有则退回 `first`）与 `last` 比，不在同一本地日，且与上一条去重 |
-| 子会话不点名 | 同上 | 同上 | `depth > 0` 或 `parent` 存在时不判 |
-| 上下文超线 | 同上（默认关） | `closeout --token-threshold 150000 --json` | 只有给了阈值才出现 |
-| 交接件是否已存在 | `lib/session.mjs#readHandoffs` | `ls ~/.dsh/handoffs` | 认 `原会话：` 行；非单会话收口跳过 |
-| 三档结论 | `lib/checks.mjs#conclude` | `closeout --json \| grep verdict` | `no-delete` / `write-handoff` / `safe` |
+| 会话读数（**不判**） | `lib/session.mjs#readSession` + `lib/checks.mjs` | `closeout --json \| grep -A6 sessionInfo` | 只有 calls / span / maxTotalTokens 等读数；**没有** needed / reasons 字段（v0.9.0 起判据已删） |
+| 交接件台账 | `lib/session.mjs#readHandoffs` | `ls ~/.dsh/handoffs` | 认 `原会话：` 行；非单会话收口跳过；只印成「会话读数」 |
+| 结论两档 | `lib/checks.mjs#conclude` | `closeout --json \| grep verdict` | `no-delete` / `safe`（`write-handoff` 已于 v0.9.0 删除） |
 | 本机门 | `lib/checks.mjs#localGates` | `closeout --local D:\dsh` | 没有那三个脚本时进 `skipped`（明说没查） |
 
-## 2. 一次真实运行（2026-10-24，本会话）
+## 2. 一次真实运行（2026-10-24 的记录；输出格式已随 v0.9.0 改成「会话读数」）
 
 ```bash
 $ closeout --zh --repo . --hours 6
@@ -43,11 +42,10 @@ $ closeout --zh --repo . --hours 6
 ────────────────────────────────────────────
 结论：✗ 可以归档；先别删 —— 还有 1 件东西只活在磁盘上
 
-该不该交接：! 该写：超线（416 次 > 300）
+会话读数：台账没有本会话交接件
 
 必须处理：1
-  ✗ 该写交接件（超线（416 次 > 300）），C:\Users\<user>\.dsh\handoffs 里没有对应文件
-      → closeout --handoff --handoffs "C:\Users\<user>\.dsh\handoffs"
+  ✗ D:/work/api → 1 已修改（按 v0.9.0 口径换成一个真实 blocker 示意）
 
 不用管：1
   ✓ D:/个人项目/yiqi 干净
@@ -63,9 +61,8 @@ $ closeout --zh --repo . --hours 6
 
 | 想改 | 用 |
 |---|---|
-| 调用数阈值 300 | `--threshold N` |
-| 「够长」下限 50 | `--min-calls N` |
-| 上下文阈值（默认关） | `--token-threshold N` |
+| ~~调用数阈值 300~~ | v0.9.0 删除：判据退役，传了会报 `unknown argument` |
+| ~~上下文阈值~~ | 同上 |
 | 「刚写出来」窗口默认 = 本段会话起点 | `--hours N`（强制固定小时窗） |
 | 查哪些仓库 / 临时目录 | `--repo D --temp D`（可重复） |
 | 台账目录 | `--handoffs DIR` |
@@ -75,7 +72,7 @@ $ closeout --zh --repo . --hours 6
 ## 4. 一致性怎么验（改代码之后必跑）
 
 ```bash
-node --test test/closeout.test.mjs      # 38 个用例，覆盖判据边界与 CLI
+node --test test/closeout.test.mjs      # 58 个用例，覆盖读数边界与 CLI
 closeout --explain --zh                 # 自述里的默认值应与 --help 和代码一致
 closeout --json | jq '.verdict, .sessionInfo.calls'   # 真实数据不含错误
 ```
