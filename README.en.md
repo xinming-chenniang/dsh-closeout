@@ -103,7 +103,7 @@ and the deletion-only verdict. Everything else (dirty tree, unpushed commits) is
 
 | Plugin | What it does | Relation |
 |---|---|---|
-| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` skills: export the session and bind a task | **complementary**: it performs the handoff; this tool builds the skeleton and checks what is still only on disk |
+| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` skills plus a resident host half: repo-local task state (`.agents/state/tasks/<task-id>/`), per-turn snapshots and Auto Log, compaction guard; emits a paste-ready next-thread prompt | **complementary**: it tracks *where the task stands and how to resume*; this tool tracks *what is still only on disk before you close* |
 | [`@ericality/dsh-handoff`](https://www.npmjs.com/package/@ericality/dsh-handoff) | `/handoff`: persist changes, save progress, emit a continuation prompt | same space (handoff), no disk check |
 | `dsh-session-handoff` (community) | session handoff plugins, GitHub-installed | same space (handoff) |
 | [`dsh-session-manager`](https://www.npmjs.com/package/dsh-session-manager) | delete / archive / move / tag sessions; delete is irreversible and always confirmed | **complementary**: it does the deleting; this tool gives the "can I close" evidence |

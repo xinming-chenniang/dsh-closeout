@@ -333,7 +333,7 @@ app 口径（多 `scope`，没有 repo / handoff）：
 
 | 插件 | 它做什么 | 关系 |
 |---|---|---|
-| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` 技能；把会话导出成交接文档并接上任务状态 | **互补**：它执行交接，本工具出交接件骨架并做磁盘体检 |
+| [`shared-handoff-dsh`](https://www.npmjs.com/package/shared-handoff-dsh) | `handoff` + `task-id-bootstrap` 技能 + 宿主常驻半：仓库本地任务状态（`.agents/state/tasks/<task-id>/`）、每轮快照与 Auto Log、压缩守卫，产出可粘贴的下一线程 prompt | **互补**：它管「任务做到哪、下次怎么接」，本工具管「关之前磁盘上还剩什么」 |
 | [`@ericality/dsh-handoff`](https://www.npmjs.com/package/@ericality/dsh-handoff) | `/handoff`：持久化改动、存进度、出新会话续接提示 | 同类（交接），无磁盘体检 |
 | `snow-The/dsh-session-handoff`、`yangyizhu8/dsh-session-handoff` | 社区 session handoff 插件（GitHub 安装，npm 无包） | 同类（交接） |
 | [`dsh-session-manager`](https://www.npmjs.com/package/dsh-session-manager) | 会话删/归档/移动/tag/批量；删除不可逆且必确认 | **互补**：它执行删除/归档，本工具给"能不能关"的依据 |
