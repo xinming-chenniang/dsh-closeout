@@ -21,7 +21,7 @@ import { parsePorcelain } from '../lib/git.mjs'
 import { countRecentFiles, listRecentFiles } from '../lib/files.mjs'
 import { parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
-import { checkProfile, concludeApp, parseMem, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
+import { checkProfile, collectApp, concludeApp, parseMem, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, TEXT } from '../lib/render.mjs'
 import { labelFor, withLabel } from '../lib/labels.mjs'
 import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
@@ -889,4 +889,39 @@ test('collect：每个检查项都有固定名字（新增检查项漏登记名�
       assert.ok(labelFor(it.id), `${group}/${it.id} 没登记固定名字：${it.text}`)
     }
   }
+}))
+
+/* ------------------------------ app 口径：上次重启结果的假阳性（0.9.5） */
+
+/** 造一个只含记忆重启结果的最小环境，跑 collectApp。 */
+function appWithRestart(dir, rec) {
+  const rdir = join(dir, 'restart')
+  mkdirSync(rdir, { recursive: true })
+  if (rec) writeFileSync(join(rdir, 'restart-result.json'), JSON.stringify(rec))
+  const opts = parseArgs([
+    'app', '--app-name', '__no_such_app__',
+    '--profile', join(dir, 'no-profile'),
+    '--sessions-dir', join(dir, 'no-sessions'),
+    '--restart-dir', rdir,
+  ])
+  return collectApp(opts, dir)
+}
+
+test('collectApp：过期的重启记录不拦退出（18 天前那条误报的回归）', withTmp(async (dir) => {
+  const old = new Date(Date.now() - 30 * 86400000).toISOString()
+  const r = appWithRestart(dir, { ok: true, phase: 'relaunched-no-window', finishedAt: old })
+  assert.equal(r.must.length, 0, `过期记录不该进必须处理：${JSON.stringify(r.must)}`)
+  assert.ok(r.glance.some((x) => x.id === 'app-restart-last' && /已过期/.test(x.text)), JSON.stringify(r.glance))
+}))
+
+test('collectApp：新鲜的重启失败仍然拦退出', withTmp(async (dir) => {
+  const fresh = new Date(Date.now() - 3600000).toISOString()
+  const r = appWithRestart(dir, { ok: false, phase: 'crashed', finishedAt: fresh })
+  assert.ok(r.must.some((x) => x.id === 'app-restart-last'), JSON.stringify(r.must))
+}))
+
+test('collectApp：ok=true 但没窗口且此刻没有进程 = 仍是必须处理', withTmp(async (dir) => {
+  const fresh = new Date(Date.now() - 3600000).toISOString()
+  const r = appWithRestart(dir, { ok: true, phase: 'relaunched-no-window', finishedAt: fresh })
+  assert.ok(r.must.some((x) => x.id === 'app-restart-last'), `应用不在跑时不该放过：${JSON.stringify(r.must)}`)
 }))

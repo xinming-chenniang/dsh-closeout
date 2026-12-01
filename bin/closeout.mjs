@@ -50,7 +50,7 @@ export function parseArgs(argv) {
     session: null, sessionsDir: null, handoffs: null, scheduleFile: null,
     local: null, handoff: false, task: null, force: false, dryRun: false, cwdFromSession: false,
     cwd: null, report: false, reportOut: null, explain: false,
-    recentMinutes: 15, maxSessions: 20, appName: 'DeepSeek Harness', profile: null, restartDir: null,
+    recentMinutes: 15, maxSessions: 20, appName: 'DeepSeek Harness', profile: null, restartDir: null, restartMaxAge: 7,
   }
   let args = argv
   // 子命令：`session`（默认）/ `app`。放在最前面，别的参数照旧。
@@ -95,6 +95,7 @@ export function parseArgs(argv) {
     else if (a === '--app-name') o.appName = next()
     else if (a === '--profile') o.profile = next()
     else if (a === '--restart-dir') o.restartDir = next()
+    else if (a === '--restart-max-age') o.restartMaxAge = Number(next())
     else if (a === '--json') o.json = true
     else if (a === '--strict') o.strict = true
     else if (a === '--zh' || a === '--cn') o.zh = true
@@ -143,6 +144,7 @@ app options (closing DSH itself):
   --app-name <s>      process image to look for (default: DeepSeek Harness)
   --profile <dir>     DSH profile to verify (default: the most recently changed one)
   --restart-dir <d>   where dsh-plugin-restart keeps pending-restart.json
+  --restart-max-age <n>  a restart result older than n days is reference only (default: 7)
   --recent-minutes <n> sessions written within n minutes count as live (default: 15)
   --max-sessions <n>  how many recent sessions to decompress (default: 20)
 
