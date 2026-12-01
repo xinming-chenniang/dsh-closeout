@@ -817,7 +817,7 @@ test('collect：定时任务绑在会话上要进「顺手看一眼」，且不�
   assert.equal(r.must.length, 0, '绑定会话不是删除门槛')
   const hit = r.glance.find((x) => x.id === 'schedule-session-bound')
   assert.ok(hit, '必须报出来')
-  assert.match(hit.text, /1 条绑在会话上/)
+  assert.match(hit.text, /1 条绑在\*?\*?本会话\*?\*?上/)
   assert.match(hit.text, /月度任务/)
   assert.equal(r.schedules.bound.length, 1)
 }))
@@ -978,4 +978,69 @@ test('collectApp：待重启标记过期要说明，而不是继续说「重启�
   assert.ok(hit, JSON.stringify(r.glance))
   assert.match(hit.text, /已过期/)
   assert.match(hit.text, /18 天前/)
+}))
+
+/* ------------------------- 只管本会话（2026-12-02 用户定） */
+
+/** 造一个能读出归属的会话：一条 session 头 + 一条 turn/start + 若干 tool/call。 */
+async function writeSessionFixture(root, id, cwd, calls = []) {
+  const zlib = await import('node:zlib')
+  if (typeof zlib.zstdCompressSync !== 'function') return false
+  const sdir = join(root, '--proj--', id)
+  mkdirSync(sdir, { recursive: true })
+  const now = Date.now()
+  const lines = [
+    JSON.stringify({ type: 'session', id, createdAt: now - 60000, cwd }),
+    JSON.stringify({ type: 'turn/start', time: now - 59000 }),
+    ...calls.map((c, i) => JSON.stringify({ type: 'tool/call', time: now - 58000 + i, data: { name: c.name, arguments: JSON.stringify(c.args) } })),
+  ]
+  writeFileSync(join(sdir, 'session.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(lines.join('\n'))))
+  return true
+}
+
+test('collect：定时任务只报绑在**本会话**上的，绑在别的会话的不算', withTmp(async (dir) => {
+  const id = 'session-11112222-3333-4444-5555-666677778888'
+  const sessions = join(dir, 'sessions')
+  if (!(await writeSessionFixture(sessions, id, dir, []))) return // Node < 22
+
+  const sched = join(dir, 'schedule.json')
+  writeFileSync(sched, JSON.stringify({ tables: { tasks: {
+    'schedule-mine': { record: { id: 'schedule-mine', title: '我这条' }, status: 'active', target: { kind: 'session', sessionId: id } },
+    'schedule-other': { record: { id: 'schedule-other', title: '别人的' }, status: 'active', target: { kind: 'session', sessionId: 'session-deadbeef' } },
+  } } }))
+  const opts = parseArgs([
+    '--sessions-dir', sessions, '--session', id,
+    '--handoffs', join(dir, 'none'), '--schedule-file', sched, '--repo', join(dir, 'no-repo'),
+  ])
+  const r = collect(opts, dir)
+  const hit = r.glance.find((x) => x.id === 'schedule-session-bound')
+  assert.ok(hit, JSON.stringify(r.glance))
+  assert.match(hit.text, /我这条/)
+  assert.doesNotMatch(hit.text, /别人的/, '绑在别的会话上的不归本次收尾管')
+  assert.equal(r.schedules.bound.length, 1)
+  assert.equal(r.schedules.boundOthers, 1)
+}))
+
+test('collect：本会话没碰过的仓，连「没配上游」都不提', withTmp(async (dir) => {
+  const repoA = join(dir, 'repoA')
+  const repoB = join(dir, 'repoB')
+  for (const p of [repoA, repoB]) {
+    mkdirSync(p, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: p })
+  }
+  const id = 'session-99990000-1111-2222-3333-444455556666'
+  const sessions = join(dir, 'sessions')
+  const ok = await writeSessionFixture(sessions, id, dir, [
+    { name: 'write', args: { file_path: join(repoB, 'made-by-me.txt') } },
+  ])
+  if (!ok) return // Node < 22
+  const opts = parseArgs([
+    '--sessions-dir', sessions, '--session', id,
+    '--handoffs', join(dir, 'none'), '--schedule-file', join(dir, 'no-sched.json'),
+    '--repo', repoA, '--repo', repoB,
+  ])
+  const r = collect(opts, dir)
+  const upstream = r.skipped.filter((x) => x.id === 'repo-upstream')
+  assert.ok(upstream.some((x) => x.text.includes('repoB')), `本会话碰过的仓要说：${JSON.stringify(upstream)}`)
+  assert.ok(!upstream.some((x) => x.text.includes('repoA')), `没碰过的仓不该提：${JSON.stringify(upstream)}`)
 }))

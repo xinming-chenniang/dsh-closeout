@@ -78,7 +78,7 @@ $ closeout app --zh
 | 临时目录里本会话刚写出来的文件 | 窗口起点 = 本会话起点（**最早一条 `turn/start`**，多轮会话覆盖全部轮次）；**归属** = 本会话工具调用参数里写过的路径；跳过 `_` 前缀目录与 `node_modules/.git/_trash/__pycache__/.venv/dist/build/target`，按新→旧取前 12 个 | 本会话写的 → **必须处理**；同窗口别人写的 → 「不用管」里明说 |
 | 会话长度（读数） | 读 DSH 会话库的**事件计数与时间**：调用数 / 跨天（按本段）/ `usage.totalTokens` 峰值（只读计数，不读正文） | **只显示、不参与结论** —— 收尾本身就是交接 |
 | 交接件是否已有 | 扫 `handoffs/*.md`，开头 15 行有「非单会话收口」的跳过，只认 `原会话：session-…` 一行 | **只作读数**（「台账已有 / 没有本会话交接件」） |
-| 定时任务还绑没绑会话 | 读 `~/.dsh/storages/schedule.json` 的元数据（id / title / status / target），列出 `target.kind === "session"` 的 active 任务 | 有 → 顺手看一眼（自动化应先解绑到 `new_once` / `new`） |
+| 定时任务还绑没绑会话 | 读 `~/.dsh/storages/schedule.json` 的元数据（id / title / status / target），只列 **`target.sessionId` 等于本会话**的 active 任务 | 有 → 顺手看一眼（本会话归档后它们会失效，应解绑到 `new_once` / `new`）；别的会话的不报 |
 | 本机侧的门（可选） | `--local <工作区>`：`rules-lock.mjs` / `hygiene-structure.mjs` / `rules-audit.js`；脚本不存在 → 没查的 | 违规 / 有锁 → 顺手看一眼 |
 | 宿主内存态（后台 jobs / 终端会话 / 未回答的审批） | 外部读不到 —— 只活在宿主进程里 | **没查的**（明说，不当成没问题） |
 
