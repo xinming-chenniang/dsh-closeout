@@ -28,14 +28,14 @@ Verdict: ✗ archive is fine; do NOT delete — 2 item(s) still only live on dis
 Session readout: no handoff file claims this session
 
 Must handle: 2
-  ✗ D:\work\api → 1 modified / 2 untracked
+  ✗ [仓库] D:\work\api → 1 modified / 2 untracked
       src/router.ts
       docs/plan.md
-  ✗ D:\work\tmp → 12 file(s) written in the last 12h
+  ✗ [临时文件] D:\work\tmp → 12 file(s) written in the last 12h
       probe.ts  4 KB
 
 Not checked (not the same as fine): 1
-  · workspace gates (rules-lock / root registry / rules-audit) disabled: pass --local <workspace>
+  · [本机门] rules-lock / root registry / rules-audit disabled: pass --local <workspace>
 ```
 
 ## Why

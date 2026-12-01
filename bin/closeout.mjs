@@ -31,6 +31,7 @@ import { TEXT, render } from '../lib/render.mjs'
 import { buildHandoff, safeName, writeHandoff } from '../lib/handoff.mjs'
 import { buildReport } from '../lib/report.mjs'
 import { resolveArtifactOut } from '../lib/workspace.mjs'
+import { labelFor } from '../lib/labels.mjs'
 import { parsePorcelain, gitStatus, discoverRepos } from '../lib/git.mjs'
 import { listRecentFiles } from '../lib/files.mjs'
 
@@ -319,10 +320,10 @@ function runSession(opts, cwd0) {
     sessionInfo: r.sessionInfo,
     handoff: { exists: r.handoff.exists, dir: r.handoff.dir },
     workspace: r.workspace,
-    must: r.must.map((m) => ({ text: m.text, next: m.next ?? null })),
-    glance: r.glance.map((m) => ({ text: m.text, next: m.next ?? null })),
-    fine: r.fine.map((m) => m.text),
-    skipped: r.skipped.map((m) => m.text),
+    must: r.must.map((m) => ({ label: labelFor(m.id), text: m.text, next: m.next ?? null })),
+    glance: r.glance.map((m) => ({ label: labelFor(m.id), text: m.text, next: m.next ?? null })),
+    fine: r.fine.map((m) => ({ label: labelFor(m.id), text: m.text })),
+    skipped: r.skipped.map((m) => ({ label: labelFor(m.id), text: m.text })),
   }
 
   if (opts.json) {
@@ -404,10 +405,10 @@ function runApp(opts, cwd0) {
     processes: r.app.processes.procs.map((p) => ({ name: p.name, pid: p.pid, memKB: p.memKB })),
     pendingRestart: r.app.restart.pending,
     lastRestart: r.app.restart.last,
-    must: r.must.map((m) => ({ text: m.text, next: m.next ?? null })),
-    glance: r.glance.map((m) => ({ text: m.text, next: m.next ?? null })),
-    fine: r.fine.map((m) => m.text),
-    skipped: r.skipped.map((m) => m.text),
+    must: r.must.map((m) => ({ label: labelFor(m.id), text: m.text, next: m.next ?? null })),
+    glance: r.glance.map((m) => ({ label: labelFor(m.id), text: m.text, next: m.next ?? null })),
+    fine: r.fine.map((m) => ({ label: labelFor(m.id), text: m.text })),
+    skipped: r.skipped.map((m) => ({ label: labelFor(m.id), text: m.text })),
   }
 
   if (opts.json) {

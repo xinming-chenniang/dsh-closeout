@@ -23,6 +23,7 @@ import { parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
 import { checkProfile, concludeApp, parseMem, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, TEXT } from '../lib/render.mjs'
+import { labelFor, withLabel } from '../lib/labels.mjs'
 import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
 import { buildHandoff, writeHandoff, stampOf, safeName } from '../lib/handoff.mjs'
 import { redact, redactSecrets, redactPaths } from '../lib/redact.mjs'
@@ -826,4 +827,65 @@ test('collect：任务库读不到要进 skipped，不能当成没问题', withT
   const r = collect(opts, dir)
   assert.ok(r.skipped.some((x) => x.id === 'schedule-unreadable'))
   assert.equal(r.must.length, 0)
+}))
+
+/* -------------------------------------------- 清单最左列：固定项名（0.9.3） */
+
+test('labelFor：名字按 id 定死，跟状态无关', () => {
+  // 同一个仓「干净 / 脏 / 没推」必须是同一个名字，否则清单左侧会随状态飘
+  for (const id of ['repo-clean', 'repo-dirty', 'repo-ahead', 'repo-ahead-old', 'repo-upstream']) {
+    assert.equal(labelFor(id), '仓库', id)
+  }
+  for (const id of ['temp-files', 'temp-clean', 'temp-none']) assert.equal(labelFor(id), '临时文件', id)
+  assert.equal(labelFor('handoff-block'), '交接件')
+  assert.equal(labelFor('session-missing'), '会话')
+  assert.equal(labelFor('local-off'), '本机门')
+  assert.equal(labelFor('schedule-session-bound'), '定时任务')
+  assert.equal(labelFor('host-memory'), '宿主内存态')
+  // app 口径：两段比一段更具体，先匹配
+  assert.equal(labelFor('app-profile-broken'), 'profile')
+  assert.equal(labelFor('app-sessions-open'), '会话库')
+  assert.equal(labelFor('app-proc'), '运行实例')
+  assert.equal(labelFor('app-restart-last'), '重启状态')
+  assert.equal(labelFor('app-hoststate'), '宿主内存态')
+  // 没有 id 就不编名字（宁可不显示，也别显示一个错的）
+  assert.equal(labelFor(''), null)
+  assert.equal(labelFor(undefined), null)
+})
+
+test('withLabel：text 自己以名字开头时不重复印', () => {
+  assert.equal(withLabel('仓库', 'D:/w 干净'), '[仓库] D:/w 干净')
+  assert.equal(withLabel('定时任务', '定时任务：16 条 active'), '[定时任务] 16 条 active')
+  assert.equal(withLabel('临时文件', '临时文件：3 个'), '[临时文件] 3 个')
+  assert.equal(withLabel(null, '原样'), '原样')
+})
+
+test('render：四个分组的每一行都带方括号项名，且同项同名', () => {
+  const r = {
+    cwd: 'D:/w', hours: 12, repos: [], temp: [],
+    session: {}, sessionInfo: { id: 'session-x', calls: 1, span: 1 },
+    handoff: { exists: false, note: '台账没有本会话交接件' },
+    must: [{ id: 'repo-dirty', text: 'D:/w → 1 已修改' }],
+    glance: [{ id: 'schedule-session-bound', text: '定时任务：1 条绑在会话上' }],
+    fine: [{ id: 'repo-clean', text: 'D:/w2 干净' }],
+    skipped: [{ id: 'temp-none', text: '没有 --temp，这项没查' }],
+  }
+  const out = render(r, TEXT.zh, 'no-delete', TEXT.zh.verdictNoDelete(1))
+  const rows = out.split('\n').filter((l) => /^ {2}[✓✗!·] /.test(l))
+  assert.equal(rows.length, 4, out)
+  for (const row of rows) assert.match(row, /^ {2}[✓✗!·] \[[^\]]+\] /, `缺项名：${row}`)
+  // 同一个仓库在「必须处理」与「不用管」里名字一样
+  assert.match(out, /\[仓库\] D:\/w → 1 已修改/)
+  assert.match(out, /\[仓库\] D:\/w2 干净/)
+  assert.match(out, /\[定时任务\] 1 条绑在会话上/, '重复的前缀要切掉')
+})
+
+test('collect：每个检查项都有固定名字（新增检查项漏登记名字会被这条拦下）', withTmp(async (dir) => {
+  const opts = parseArgs(['--sessions-dir', join(dir, 'nope'), '--handoffs', join(dir, 'none')])
+  const r = collect(opts, dir)
+  for (const group of ['must', 'glance', 'fine', 'skipped']) {
+    for (const it of r[group]) {
+      assert.ok(labelFor(it.id), `${group}/${it.id} 没登记固定名字：${it.text}`)
+    }
+  }
 }))
