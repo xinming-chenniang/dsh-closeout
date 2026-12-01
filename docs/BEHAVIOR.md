@@ -32,7 +32,9 @@ closeout 0.9.0 —— 行为自述（--explain）
 | 会话读数（**不判**） | `lib/session.mjs#readSession` + `lib/checks.mjs` | `closeout --json \| grep -A6 sessionInfo` | 只有 calls / span / maxTotalTokens 等读数；**没有** needed / reasons 字段（v0.9.0 起判据已删） |
 | 交接件台账 | `lib/session.mjs#readHandoffs` | `ls ~/.dsh/handoffs` | 认 `原会话：` 行；非单会话收口跳过；只印成「会话读数」 |
 | 结论两档 | `lib/checks.mjs#conclude` | `closeout --json \| grep verdict` | `no-delete` / `safe`（`write-handoff` 已于 v0.9.0 删除） |
+| 定时任务绑会话 | `lib/schedules.mjs#activeSchedules/sessionBoundSchedules` + `lib/checks.mjs` 第 6 项 | `closeout --json \| grep -A4 schedules` | 只读 `~/.dsh/storages/schedule.json` 的元数据；`target.kind === "session"` 的 active 任务 → glance，不拦删除；读不到任务库 → `skipped`（`schedule-unreadable`） |
 | 本机门 | `lib/checks.mjs#localGates` | `closeout --local D:\dsh` | 没有那三个脚本时进 `skipped`（明说没查） |
+| 宿主内存态 | 代码里没有对应读取（刻意） | `closeout --json \| grep host-memory` | 永远进 `skipped`（`host-memory`）：后台 jobs / 终端 / 挂起的审批只在宿主进程里 —— **读不到 ≠ 没问题** |
 
 ## 2. 一次真实运行（2026-10-24 的记录；输出格式已随 v0.9.0 改成「会话读数」）
 

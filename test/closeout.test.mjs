@@ -329,6 +329,8 @@ test('collect：空环境（无仓库 / 无临时目录 / 无会话）不该报�
   assert.deepEqual(r.temp, [])
   assert.equal(r.must.length, 0)
   assert.ok(r.skipped.length >= 1, '读不到会话必须落在 skipped，而不是静默当成没问题')
+  // 2026-12-01：宿主内存态（后台 jobs / 终端 / 挂起的审批）外部读不到，必须明说没查
+  assert.ok(r.skipped.some((s) => s.id === 'host-memory'), `缺 host-memory skipped：${JSON.stringify(r.skipped)}`)
 }))
 
 test('sameTree：子目录算同一棵树，同名前缀的兄弟目录不算', () => {

@@ -123,11 +123,14 @@ and prints a re-runnable checklist.
 | Uncommitted work | `git status --porcelain`, split into staged / modified / untracked; **only repos this session's own tool calls touched** (leftovers from other sessions are listed but not counted) | stable git plumbing + session attribution |
 | Ahead / behind upstream | `git rev-list --left-right --count @{u}...HEAD`; unpushed commits are attributed by **commit time** vs this session | same; with no upstream it says so instead of implying "in sync" |
 | Files this session wrote recently | window = this session's start (**earliest `turn/start`**, so every turn counts); attribution = paths written by this session's tool calls; `_`-prefixed dirs and `node_modules` / `_trash` / `.git` skipped, newest first | filesystem fact + session attribution |
-| Session length & how it ended | DSH session store: **event counts and timestamps only** (calls / day span / `turn/end` reason / goal blocked) | no parsing of message bodies |
-| Handoff already written? | the `原会话：session-...` line inside `handoffs/*.md` | machine contract |
+| Session length & how it ended | DSH session store: **event counts and timestamps only** (calls / day span / `usage.totalTokens`) — printed as readouts, never part of the verdict | no parsing of message bodies |
+| Handoff already written? | the `原会话：session-...` line inside `handoffs/*.md` | machine contract, readout only |
 | Workspace gates (optional) | `--local <dir>`: `rules-lock` / `hygiene-structure` / `rules-audit` | per-workspace rules are never hardcoded |
+| Host-side runtime state (background jobs / terminals / pending approvals) | not readable from outside — they live in the host process | reported as **not checked**, never as fine |
 
 It deliberately does **not** parse message bodies, read your notes app, or modify anything. Read-only.
+Unfinished work *inside the conversation* (promises not kept, open decisions) is therefore out of scope:
+the closeout skill's step 1.5 makes the agent list those four categories explicitly.
 
 ## Install
 
