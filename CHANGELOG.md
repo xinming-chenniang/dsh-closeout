@@ -2,6 +2,34 @@
 
 版本语义：0.x 阶段允许 breaking，但**每次都写在这里**。
 
+## 0.9.6 — 未发布（2026-12-02）
+
+**app 口径再修两处误报：待重启标记会过期；patch 注入的依赖不算「不会装载」。**
+
+起因：跑 0.9.5 之后仍然看到「有改动待重启（2026-11-13 23:03 ×3）」和
+「7 个依赖装了但不在 bundles（不会装载）：dsh-context、dsh-browser-cdp、…」——
+前者同一件事挂了 18 天，后者是**假的**：那 7 个里有 5 个由 profile 的 `cordis.patch.yml` 直接注入，
+其中 `dsh-browser-cdp` 的 `bcdp_*` 工具此刻就在用。
+
+### 判据改动
+
+- **待重启标记也吃 `--restart-max-age`**：标记时间超过 7 天 → 文案改成「待重启标记已过期（N 天前）—— 多半是重启过但标记没清」，
+  仍只进「顺手看一眼」；新鲜的待重启文案不变。
+- **「装了没装载」认 patch 层**：新增 `readPatchNames()`，读 profile 的 `cordis.patch.yml` / `cordis.yml`，
+  认两种写法 —— `name: <包名>`（insert）与 `- id: <包名>`（按 id 管理，本机 `dsh-plugin-restart` 就是这种）。
+  命中的依赖进「不用管」并写明「由 cordis.patch.yml 注入（不在 bundles 也算装载）」；
+  只有**两处都没有**的才继续报「不会装载」，文案补上可操作建议（加 bundles / patch，或卸掉）。
+
+### 本机实测（2026-12-02）
+
+`closeout app --zh` 由「7 个依赖不会装载」变成：
+5 个「由 patch 注入」+ 2 个「真的没装载」（`@michengai/dsh-skills-manager`、`dsh-rewind-plugin`）。
+这 2 个用 `plugin_manager remove_bundle` 卸不掉（报 `bundle-in-use`，属已知的宿主内存态 stale，重启后重试即可）。
+
+### 测试
+
+72 项全过（新增 3 条：patch 的 `name:` / `id:` 都要认、config 树里的 `name` 不能误认、过期待重启文案）。
+
 ## 0.9.5 — 未发布（2026-12-02）
 
 **app 口径修掉「上次重启结果」的两种假阳性。**

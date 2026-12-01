@@ -148,11 +148,11 @@ closeout --zh --report --report-out 收尾报告.md   # 要留档才写盘（相
 | 检查 | 判据 | 落到哪 |
 |---|---|---|
 | 运行中的实例 | `tasklist`（Windows）/ `ps`（macOS·Linux）匹配映像名，默认 `DeepSeek Harness`；可 `--app-name` 换 | 只报 PID 与内存，**不阻止退出** |
-| 待重启标记 | `~/.dsh/dsh-plugin-restart/pending-restart.json` 且 `dismissedAt === null` | 有 → 顺手看一眼（重启前改动不生效） |
+| 待重启标记 | `~/.dsh/dsh-plugin-restart/pending-restart.json` 且 `dismissedAt === null` | 有 → 顺手看一眼（重启前改动不生效）；**超过 `--restart-max-age`（默认 7 天）→ 明说「已过期，多半是重启过但标记没清」** |
 | 上次重启结果 | `restart-result.json` 的 `ok / phase`（`relaunched` / `relaunched-no-window` / …） | 新鲜且失败 → **必须处理**（当前实例可能半残）；成功 → 不用管；**超过 `--restart-max-age`（默认 7 天）→ 只作参考**；`ok=true` 的 `relaunched-no-window` 且此刻有进程在跑 → 只作参考（历史现象，不是当前故障） |
 | 会话库整体 | 最近 `--recent-minutes`（默认 15）有写入的会话；最近 `--max-sessions`（默认 20）个解元数据找末尾未收口 | 有 → 顺手看一眼；解不开 → 没查的 |
 | profile 配置完整性 | `package.json` 可解析、`dsh.profile.bundles` 非空、每个 bundle 在 `dependencies` 或 `node_modules` 里可解析、`link:`/`file:` 目标存在；`@deepseek-ai/*` 内置包（打在 app.asar 里）放行 | 断裂 → **必须处理**（下次起不来） |
-| 装了没装载 | `dependencies` 里有、`bundles` 里没有 | 顺手看一眼 |
+| 装了没装载 | `dependencies` 里有、`bundles` 里没有、**且 `cordis.patch.yml` 里也没有**（`name:` 或 `- id:` 都算 patch 层在管） | 顺手看一眼；由 patch 注入的算装载（进「不用管」） |
 | 本机侧的门（可选） | 与 session 口径同一套 `--local` | 同 |
 | 宿主内存态 | 后台 jobs / 终端会话 / 未回答的审批 | **没查的**（外部读不到） |
 

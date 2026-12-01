@@ -21,7 +21,7 @@ import { parsePorcelain } from '../lib/git.mjs'
 import { countRecentFiles, listRecentFiles } from '../lib/files.mjs'
 import { parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
-import { checkProfile, collectApp, concludeApp, parseMem, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
+import { checkProfile, collectApp, concludeApp, parseMem, readPatchNames, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, TEXT } from '../lib/render.mjs'
 import { labelFor, withLabel } from '../lib/labels.mjs'
 import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
@@ -924,4 +924,57 @@ test('collectApp：ok=true 但没窗口且此刻没有进程 = 仍是必须处�
   const fresh = new Date(Date.now() - 3600000).toISOString()
   const r = appWithRestart(dir, { ok: true, phase: 'relaunched-no-window', finishedAt: fresh })
   assert.ok(r.must.some((x) => x.id === 'app-restart-last'), `应用不在跑时不该放过：${JSON.stringify(r.must)}`)
+}))
+
+test('readPatchNames：只认 name: 行，注释里的路径不算', withTmp(async (dir) => {
+  writeFileSync(join(dir, 'cordis.patch.yml'), [
+    '# 见 D:/some/path/to/cordis.patch.yml.bak 备份',
+    '- id: a',
+    '  name: "@scope/pkg-a"',
+    '- id: b',
+    '  name: pkg-b',
+    '  config:',
+    '    name: not-a-package-name-field',
+  ].join('\n'))
+  const names = readPatchNames(dir)
+  assert.ok(names.has('@scope/pkg-a'))
+  assert.ok(names.has('pkg-b'))
+  assert.equal(names.has('not-a-package-name-field'), false, 'config 里的 name 不是包名')
+}))
+
+test('checkProfile：patch 层注入的依赖不算「装了不装载」', withTmp(async (dir) => {
+  const p = join(dir, 'profile')
+  for (const n of ['ok', 'patched', 'dead']) {
+    mkdirSync(join(p, 'node_modules', n), { recursive: true })
+    writeFileSync(join(p, 'node_modules', n, 'package.json'), '{}')
+  }
+  writeFileSync(join(p, 'package.json'), JSON.stringify({
+    dependencies: { ok: '1.0.0', patched: '1.0.0', dead: '1.0.0' },
+    dsh: { profile: { bundles: ['ok', '@deepseek-ai/dsh-base'] } },
+  }))
+  writeFileSync(join(p, 'cordis.patch.yml'), '- id: x\n  name: patched\n')
+  const c = checkProfile(p)
+  assert.ok(c.fine.some((f) => /由 cordis.patch.yml 注入/.test(f.text) && /patched/.test(f.text)), JSON.stringify(c.fine))
+  const unloaded = c.glance.find((g) => g.id === 'app-profile-unloaded')
+  assert.ok(unloaded, `没装载的那 1 个要报：${JSON.stringify(c.glance)}`)
+  assert.match(unloaded.text, /dead/)
+  assert.doesNotMatch(unloaded.text, /patched/, 'patch 注入的不该再被报成不会装载')
+}))
+
+test('collectApp：待重启标记过期要说明，而不是继续说「重启前不生效」', withTmp(async (dir) => {
+  const rdir = join(dir, 'restart')
+  mkdirSync(rdir, { recursive: true })
+  const old = Date.now() - 18 * 86400000
+  writeFileSync(join(rdir, 'pending-restart.json'), JSON.stringify({ atMs: old, reason: 'config-reload', count: 3, dismissedAt: null }))
+  const opts = parseArgs([
+    'app', '--app-name', '__no_such_app__',
+    '--profile', join(dir, 'no-profile'),
+    '--sessions-dir', join(dir, 'no-sessions'),
+    '--restart-dir', rdir,
+  ])
+  const r = collectApp(opts, dir)
+  const hit = r.glance.find((g) => g.id === 'app-restart')
+  assert.ok(hit, JSON.stringify(r.glance))
+  assert.match(hit.text, /已过期/)
+  assert.match(hit.text, /18 天前/)
 }))
