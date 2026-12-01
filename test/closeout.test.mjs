@@ -861,7 +861,7 @@ test('withLabel：text 自己以名字开头时不重复印', () => {
   assert.equal(withLabel(null, '原样'), '原样')
 })
 
-test('render：四个分组的每一行都带方括号项名，且同项同名', () => {
+test('render：要处理 / 要看一眼 / 没查的 每行都带方括号项名，同项同名', () => {
   const r = {
     cwd: 'D:/w', hours: 12, repos: [], temp: [],
     session: {}, sessionInfo: { id: 'session-x', calls: 1, span: 1 },
@@ -873,12 +873,13 @@ test('render：四个分组的每一行都带方括号项名，且同项同名',
   }
   const out = render(r, TEXT.zh, 'no-delete', TEXT.zh.verdictNoDelete(1))
   const rows = out.split('\n').filter((l) => /^ {2}[✓✗!·] /.test(l))
-  assert.equal(rows.length, 4, out)
+  assert.equal(rows.length, 3, `不用管不该再打印：\n${out}`)
+  assert.doesNotMatch(out, /不用管|D:\/w2/, '没问题的项既不列表也不出现对象名')
   for (const row of rows) assert.match(row, /^ {2}[✓✗!·] \[[^\]]+\] /, `缺项名：${row}`)
-  // 同一个仓库在「必须处理」与「不用管」里名字一样
+  // 同一个仓库出现在不同分组时名字一样（不用管已不打印，用「没查的」里的同族项对照）
   assert.match(out, /\[仓库\] D:\/w → 1 已修改/)
-  assert.match(out, /\[仓库\] D:\/w2 干净/)
   assert.match(out, /\[定时任务\] 1 条绑在会话上/, '重复的前缀要切掉')
+  assert.match(out, /\[临时文件\] 没有 --temp，这项没查/)
 })
 
 test('collect：每个检查项都有固定名字（新增检查项漏登记名字会被这条拦下）', withTmp(async (dir) => {
