@@ -556,14 +556,15 @@ test('parseArgs：--cwd / --report / --report-out', () => {
   assert.equal(o.reportOut, 'r.md')
 })
 
-test('parseArgs：handoff / report 子命令等于对应的开关', () => {
-  const h = parseArgs(['handoff', '--task', 't'])
-  assert.equal(h.scope, 'session')
-  assert.equal(h.handoff, true)
-  assert.equal(h.task, 't')
-  const r = parseArgs(['report'])
-  assert.equal(r.scope, 'session')
-  assert.equal(r.report, true)
+test('parseArgs：handoff / report 子命令已删除，要报错并指向开关（不静默忽略）', () => {
+  // 0.9.4：产物照旧能产，入口只剩 session / app。旧写法必须炸出来 ——
+  // 静默忽略会让脚本一直以为自己还在产交接件。
+  assert.throws(() => parseArgs(['handoff', '--task', 't']), /removed in 0\.9\.4.*--handoff/)
+  assert.throws(() => parseArgs(['report']), /removed in 0\.9\.4.*--report/)
+  assert.throws(() => parseArgs(['--zh', 'handoff']), /removed in 0\.9\.4/)
+  // 开关照旧
+  assert.equal(parseArgs(['--handoff', '--task', 't']).handoff, true)
+  assert.equal(parseArgs(['--report']).report, true)
   assert.equal(parseArgs(['app']).scope, 'app')
   assert.equal(parseArgs([]).scope, 'session', '不给子命令时默认就是 session')
 })

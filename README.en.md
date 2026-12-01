@@ -168,6 +168,8 @@ closeout app --local D:\dsh --json        # same workspace gates, machine-readab
 closeout --json | --strict | --zh | --help
 ```
 
+Two entry points only (since 0.9.4): `closeout` (session) and `closeout app`. The `handoff` / `report` subcommands were removed — handoff files and reports are artifacts the close-out decides on by workspace shape, not separate entries; the `--handoff` / `--report` flags remain.
+
 Exit codes: `0` finished (must-handle items included), `1` with `--strict` and something must be handled,
 `2` bad arguments.
 

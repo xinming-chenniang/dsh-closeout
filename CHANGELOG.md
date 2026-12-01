@@ -2,6 +2,30 @@
 
 版本语义：0.x 阶段允许 breaking，但**每次都写在这里**。
 
+## 0.9.4 — 未发布（2026-12-02）
+
+**入口收敛成两条：`handoff` / `report` 子命令删除，产物改用开关。**
+
+用户口径：「删掉 `closeout handoff --zh --task <名>`、`closeout report --zh`」——
+那两条是技能「口令 → 入口」表的第 2、3 行；收了之后，技能只剩 **收尾** 与 **关DSH** 两条入口。
+
+### 删除（breaking）
+
+- CLI：`closeout handoff …` 与 `closeout report …` 两个子命令删除，`SUBCOMMANDS` 只剩 `session` / `app`。
+  旧写法**故意报错**（`subcommand 'handoff' was removed in 0.9.4: use 'closeout --handoff …' instead`，exit 2），
+  不静默降级 —— 脚本里留着旧写法会一直以为自己在产交接件。
+- 技能：口令表由四条减到两条；`description` / `whenToUse` 去掉「交接件 / 写交接 / 收尾报告」；
+  子命令提示改为「`session` / `app` 必须放最前」；第 3 步的命令改成 `closeout --zh --handoff --task <名>`。
+
+### 保留
+
+- `--handoff` / `--task` / `--force` / `--dry-run` / `--report` / `--report-out` **全部照旧**：
+  产物**不是独立入口**，由「收尾」按工作区形态（有 `handoffs/` → 交接件；没有 → 报告）决定，一工作区一份。
+
+### 测试
+
+66 项全过（改 1 条：旧子命令必须抛错并指向对应开关，含「子命令写在后面」的情况）。
+
 ## 0.9.3 — 未发布（2026-12-02）
 
 **清单最左列改成固定项名：名字不再随状态飘。**

@@ -53,13 +53,17 @@ export function parseArgs(argv) {
     recentMinutes: 15, maxSessions: 20, appName: 'DeepSeek Harness', profile: null, restartDir: null,
   }
   let args = argv
-  // 子命令：`session`（默认）/ `app` / `handoff` / `report`。放在最前面，别的参数照旧。
-  // handoff / report 是「只产产物」的入口：判定照跑（产物要用它的判据），只是不用再记开关。
-  const SUBCOMMANDS = ['session', 'app', 'handoff', 'report']
+  // 子命令：`session`（默认）/ `app`。放在最前面，别的参数照旧。
+  // 0.9.4 起 `handoff` / `report` 子命令删除：产物照旧能产，改用开关（--handoff / --report）。
+  // 故意**报错**而不是静默忽略 —— 脚本里留着旧写法会一直以为自己在产交接件。
+  const REMOVED = { handoff: '--handoff', report: '--report' }
+  const removedError = (name) => new Error(
+    `subcommand '${name}' was removed in 0.9.4: use 'closeout ${REMOVED[name]} …' instead (see closeout --help)`,
+  )
+  if (args.length > 0 && REMOVED[args[0]]) throw removedError(args[0])
+  const SUBCOMMANDS = ['session', 'app']
   if (args.length > 0 && SUBCOMMANDS.includes(args[0])) {
     o.scope = args[0] === 'app' ? 'app' : 'session'
-    if (args[0] === 'handoff') o.handoff = true
-    if (args[0] === 'report') o.report = true
     args = args.slice(1)
   }
   for (let i = 0; i < args.length; i++) {
@@ -95,6 +99,7 @@ export function parseArgs(argv) {
     else if (a === '--strict') o.strict = true
     else if (a === '--zh' || a === '--cn') o.zh = true
     else if (a === '--help' || a === '-h') o.help = true
+    else if (REMOVED[a]) throw removedError(a)
     else if (SUBCOMMANDS.includes(a)) throw new Error(`subcommand must come first: closeout ${a} [options]`)
     else throw new Error(`unknown argument: ${a}`)
   }
@@ -108,9 +113,9 @@ const HELP = `closeout — checks you want to run before archiving or deleting a
 or before closing DSH itself.
 
   closeout [session] [options]   session self-check (default)
-  closeout handoff [options]     session self-check + write a handoff skeleton
-  closeout report [options]      session self-check + print the wrap-up report
   closeout app [options]         app self-check (closing the whole DSH)
+
+  (0.9.4: the handoff / report subcommands are gone — use --handoff / --report instead)
 
 session options:
   --repo <dir>        repository to check (repeatable; default: cwd, or its direct children that are repos)

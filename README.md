@@ -193,6 +193,9 @@ app 口径目前**没有按钮**：`dsh-button` 的面板把命令拼死成 `--j
 | ③ 收尾·报告 | 没有台账的工作区：六节报告（结论 / 做了什么 / 当前状态 / 未决 / 收尾·同步 / 回滚点） | `closeout --report [--report-out <文件>]` |
 | ④ 退出 DSH | 待重启 / 未收口会话 / profile 完整性 | `closeout app --zh` |
 
+**入口只有两条**（2026-12-02 起）：`closeout --zh`（收尾）与 `closeout app --zh`（关 DSH）。
+`handoff` / `report` 子命令已删除（0.9.4）—— 交接件与报告是**收尾按工作区形态自动产的产物**，不是独立入口；开关 `--handoff` / `--report` 仍在。
+
 ## 安装
 
 ```bash
