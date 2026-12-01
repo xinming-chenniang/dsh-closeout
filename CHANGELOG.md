@@ -2,6 +2,28 @@
 
 版本语义：0.x 阶段允许 breaking，但**每次都写在这里**。
 
+## 0.9.1 — 2026-12-01
+
+**收尾体检加一项：定时任务还绑没绑在会话上。**
+
+起因：一次月度政策任务以 `this_session` 建的，两次改 prompt 都没审 `target`（`schedule_edit` 省略该参数＝原样保留），
+绑在会话上的任务被一路带下来 —— 投递打断正在聊的会话，会话归档后还会跟着断。用户要求收尾时自动列出来。
+
+### 新增
+
+- `lib/schedules.mjs`：只读 `~/.dsh/storages/schedule.json`（也认 `$DSH_HOME`），
+  `activeSchedules` / `sessionBoundSchedules` / `describeSchedule`。
+- `collect()` 新增第 6 项检查：有 active 且 `target.kind === "session"` 的任务 → 「顺手看一眼」一条，
+  带改法提示（`schedule_edit` 把 target 改成 `new_once` / `new`）；一项都没有 → 「不用管」一行读数。
+  读不到任务库 → 进 `skipped` 并写明原因（缺文件 / 解析失败），**不当成没问题**。
+- `--json` 结果新增 `schedules: { file, ok, active, bound[] }`。
+- `--schedule-file <path>`（可选）覆盖任务库路径，测试与多 home 场景用。
+
+### 实测坑（已写成测试）
+
+DSH 桌面版的任务库里，`status` / `target` 在**外层 entry**、不在 `record` 里；
+只取 `record` 会得到「22 条任务、0 条 active」这种假阴性。`extractRecords` 做了合并，并有回归用例。
+
 ## 0.9.0 — 2026-11-30
 
 **交接判定退役：收尾本身就是在交接会话。**

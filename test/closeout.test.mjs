@@ -23,6 +23,7 @@ import { parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
 import { checkProfile, concludeApp, parseMem, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, TEXT } from '../lib/render.mjs'
+import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
 import { buildHandoff, writeHandoff, stampOf, safeName } from '../lib/handoff.mjs'
 import { redact, redactSecrets, redactPaths } from '../lib/redact.mjs'
 import { buildReport, findSyncScript } from '../lib/report.mjs'
@@ -774,3 +775,53 @@ test('buildHandoff：带 workspaceRoot 时产物里是相对路径', () => {
   assert.ok(!text.includes('D:/dsh/tmp/x'), '绝对路径必须转相对')
   assert.ok(text.includes('./tmp/x'), '要留下可读的相对路径')
 })
+
+
+/* -------------------------------------------------------------- 定时任务 */
+
+test('extractRecords：status / target 在 entry 外层，合并后不能丢（2026-12-01 实测：只取 record 会得到「22 条、0 active」）', () => {
+  const raw = { tables: { tasks: {
+    a: { record: { id: 'a', title: 'A' }, status: 'active', target: { kind: 'session', sessionId: 'session-1' } },
+    b: { record: { id: 'b', title: 'B' }, status: 'ended', target: { kind: 'new' } },
+  } } }
+  const items = extractRecords(raw)
+  assert.equal(items.length, 2)
+  assert.equal(items[0].title, 'A', 'record 里的字段要保留')
+  assert.equal(items[0].status, 'active', 'status 在外层 entry，必须合并回来')
+  assert.equal(items[0].target.kind, 'session')
+  assert.deepEqual(extractRecords({ items: [{ id: 'x', status: 'active' }] }).map((x) => x.id), ['x'], '兼容 items 形状')
+})
+
+test('sessionBoundSchedules：只报 active 且 kind=session，结束的一次性任务不算', () => {
+  const items = [
+    { id: 'a', status: 'active', target: { kind: 'session', sessionId: 's1' } },
+    { id: 'b', status: 'active', target: { kind: 'new_once' } },
+    { id: 'c', status: 'ended', target: { kind: 'session' } },
+  ]
+  assert.deepEqual(sessionBoundSchedules(items).map((x) => x.id), ['a'])
+  assert.equal(activeSchedules(items).length, 2)
+})
+
+test('collect：定时任务绑在会话上要进「顺手看一眼」，且不拦删除', withTmp(async (dir) => {
+  const sched = join(dir, 'schedule.json')
+  writeFileSync(sched, JSON.stringify({ tables: { tasks: {
+    'schedule-x': { record: { id: 'schedule-x', title: '月度任务' }, status: 'active', target: { kind: 'session', sessionId: 'session-deadbeef' } },
+  } } }))
+  const opts = parseArgs(['--sessions-dir', join(dir, 'nope'), '--handoffs', join(dir, 'none')])
+  opts.scheduleFile = sched
+  const r = collect(opts, dir)
+  assert.equal(r.must.length, 0, '绑定会话不是删除门槛')
+  const hit = r.glance.find((x) => x.id === 'schedule-session-bound')
+  assert.ok(hit, '必须报出来')
+  assert.match(hit.text, /1 条绑在会话上/)
+  assert.match(hit.text, /月度任务/)
+  assert.equal(r.schedules.bound.length, 1)
+}))
+
+test('collect：任务库读不到要进 skipped，不能当成没问题', withTmp(async (dir) => {
+  const opts = parseArgs(['--sessions-dir', join(dir, 'nope'), '--handoffs', join(dir, 'none')])
+  opts.scheduleFile = join(dir, 'no-such-schedule.json')
+  const r = collect(opts, dir)
+  assert.ok(r.skipped.some((x) => x.id === 'schedule-unreadable'))
+  assert.equal(r.must.length, 0)
+}))

@@ -46,7 +46,7 @@ export function parseArgs(argv) {
   const o = {
     scope: 'session',
     repos: [], temp: [], hours: 12, hoursExplicit: false, json: false, strict: false, zh: false, help: false,
-    session: null, sessionsDir: null, handoffs: null,
+    session: null, sessionsDir: null, handoffs: null, scheduleFile: null,
     local: null, handoff: false, task: null, force: false, dryRun: false, cwdFromSession: false,
     cwd: null, report: false, reportOut: null, explain: false,
     recentMinutes: 15, maxSessions: 20, appName: 'DeepSeek Harness', profile: null, restartDir: null,
@@ -74,6 +74,7 @@ export function parseArgs(argv) {
     else if (a === '--session') o.session = next()
     else if (a === '--sessions-dir') o.sessionsDir = next()
     else if (a === '--handoffs') o.handoffs = next()
+    else if (a === '--schedule-file') o.scheduleFile = next()
     else if (a === '--local') o.local = next()
     else if (a === '--handoff') o.handoff = true
     else if (a === '--task') o.task = next()
@@ -119,6 +120,8 @@ session options:
   --sessions-dir <d>  DSH session store (default: ~/.dsh/sessions)
   --handoffs <d>      handoff ledger to check against
                       (default: <workspace>/handoffs, else ~/.dsh/handoffs/<workspace>/)
+  --schedule-file <f> schedule store; active tasks still bound to a session are reported
+                      (default: ~/.dsh/storages/schedule.json, or $DSH_HOME)
   --handoff           write a handoff skeleton (great with --task <name>)
   --task <name>       handoff file name segment (default: basename of cwd)
   --force             overwrite an existing handoff file
@@ -233,6 +236,8 @@ What it deliberately never does
   台账   <工作区>/handoffs（没有则 ~/.dsh/handoffs/<工作区名>/）：是否已有声明本会话的交接件（认「原会话：」一行）
          —— 只作**读数**，不作判据
   本机门 --local <dir>：该工作区的 规则锁 / 根级登记 / 规则审计，文件存在才跑
+  定时任务 ~/.dsh/storages/schedule.json（或 --schedule-file）：**仍绑在会话上**的 active 任务
+          （target.kind=session）列进「顺手看一眼」；自动化任务应解绑为 new_once / new
 
 判定顺序（会话口径）
   1. 有**本会话碰过**的 blocker（脏仓 / 未跟踪 / 未推 / 临时目录里刚写出来的文件）→「可以归档；先别删」
