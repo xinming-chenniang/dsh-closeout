@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from '../bin/closeout.mjs'
 import { parsePorcelain } from '../lib/git.mjs'
 import { countRecentFiles, listRecentFiles } from '../lib/files.mjs'
-import { parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
+import { collectCallRefs, parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
 import { checkProfile, collectApp, concludeApp, parseMem, readPatchNames, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, TEXT } from '../lib/render.mjs'
@@ -1043,4 +1043,18 @@ test('collect：本会话没碰过的仓，连「没配上游」都不提', with
   const upstream = r.skipped.filter((x) => x.id === 'repo-upstream')
   assert.ok(upstream.some((x) => x.text.includes('repoB')), `本会话碰过的仓要说：${JSON.stringify(upstream)}`)
   assert.ok(!upstream.some((x) => x.text.includes('repoA')), `没碰过的仓不该提：${JSON.stringify(upstream)}`)
+}))
+
+test('collectCallRefs：只收含写类 cmdlet 那一段里的路径（0.9.9 回归）', withTmp(async (dir) => {
+  const zlib = await import('node:zlib')
+  if (typeof zlib.zstdCompressSync !== 'function') return // Node < 22
+  const id = 'session-77778888-9999-aaaa-bbbb-ccccddddeeee'
+  const root = join(dir, 'sessions')
+  await writeSessionFixture(root, id, dir, [
+    { name: 'pwsh', args: { command: 'Set-Content D:/dsh/out/x.txt -Value 1\nnode D:/dsh/tools/session-tag.mjs' } },
+  ])
+  const r = collectCallRefs(join(root, '--proj--', id, 'session.jsonl.zstd'))
+  const list = [...r.writes]
+  assert.ok(list.some((p) => p.replace(/\\/g, '/').endsWith('out/x.txt')), `写的那段要收：${list}`)
+  assert.ok(!list.some((p) => /session-tag\.mjs$/.test(p)), `只读被跑起来的脚本不该算写得：${list}`)
 }))
