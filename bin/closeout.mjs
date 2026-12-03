@@ -336,7 +336,7 @@ function runSession(opts, cwd0) {
   const v = conclude(r)
   // 应用轴（关闭 / 重启）在同一趟里一起判 —— 五步阶梯要一次给全（2026-12-04 用户定）。
   // local 传 null：会话口径已经跑过本机门，不要在应用侧再跑一遍。
-  const rApp = opts.withApp === false ? null : collectApp({ ...opts, local: null }, cwd0)
+  const rApp = opts.withApp === false ? null : collectApp({ ...opts, local: null, excludeSession: r.session?.id ?? null }, cwd0)
   const actions = buildActions(r, rApp)
   const level = verdictOf(actions)
   const at = (name) => actions.find((a) => a.action === name)
@@ -365,6 +365,8 @@ function runSession(opts, cwd0) {
       blockers: a.blockers.map((b) => ({ label: labelFor(b.id), text: b.text, next: b.next ?? null })),
       checks: a.checks.map((b) => ({ label: labelFor(b.id), text: b.text })),
     })),
+    // 应用轴用到的读数（关闭/重启那两行是怎么算出来的），--no-app 时为 null
+    app: rApp ? { sessions: rApp.app.sessions, profile: rApp.app.profile, restart: rApp.app.restart } : null,
     cwd: r.cwd,
     hours: r.hours,
     repos: r.repos,

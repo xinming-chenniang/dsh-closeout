@@ -724,6 +724,38 @@ test('scanSessions：60 次调用且末尾 interrupted 的会话进「顺手看�
   assert.equal(r.must.length, 0)
 }))
 
+test('scanSessions：excludeId 把本会话排掉，否则关闭/重启永远挂 !（2026-12-04）', withTmp(async (dir) => {
+  const zlib = await import('node:zlib')
+  if (typeof zlib.zstdCompressSync !== 'function') return // Node < 22
+  const root = join(dir, 'sessions')
+  const mk = (id) => {
+    const sdir = join(root, '--x--', id)
+    mkdirSync(sdir, { recursive: true })
+    const now = Date.now()
+    const lines = [JSON.stringify({ type: 'session', id, createdAt: now - 60000, cwd: dir, delegationDepth: 0 })]
+    for (let i = 0; i < 60; i++) lines.push(JSON.stringify({ type: 'tool/call', time: now - 50000 + i * 10 }))
+    lines.push(JSON.stringify({ type: 'turn/end', time: now - 40000, data: { reason: { kind: 'interrupted' } } }))
+    writeFileSync(join(sdir, 'session.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(lines.join('\n'))))
+  }
+  const self = 'session-11111111-2222-3333-4444-555555555555'
+  const other = 'session-99999999-8888-7777-6666-555555555555'
+  mk(self)
+  mk(other)
+
+  const all = scanSessions({ sessionsDir: root, recentMinutes: 15, maxSessions: 5, minCalls: 50 })
+  assert.equal(all.stats.recent, 2)
+  assert.equal(all.glance.filter((g) => g.id === 'app-sessions-open').length, 1)
+
+  const withoutSelf = scanSessions({ sessionsDir: root, recentMinutes: 15, maxSessions: 5, minCalls: 50, excludeId: self })
+  assert.equal(withoutSelf.stats.recent, 1, '本会话不该被算成「有会话在写」')
+  assert.equal(withoutSelf.stats.selfExcluded, 1)
+  assert.match(
+    withoutSelf.glance.find((g) => g.id === 'app-sessions-recent')?.text ?? '',
+    /本会话已排除/,
+    '排掉了要说一声，不能悄悄少一个数',
+  )
+}))
+
 test('readPendingRestart：没标记 / 标记坏了 要分开', withTmp(async (dir) => {
   assert.equal(readPendingRestart(join(dir, 'none')).found, false)
   writeFileSync(join(dir, 'pending-restart.json'), '{ broken')
