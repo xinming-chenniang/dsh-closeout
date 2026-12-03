@@ -24,6 +24,7 @@ import { collect, conclude, sameTree, localGates, touchedBySession } from '../li
 import { checkProfile, collectApp, concludeApp, parseMem, readPatchNames, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, renderLadder, TEXT } from '../lib/render.mjs'
 import { buildActions, verdictOf } from '../lib/matrix.mjs'
+import { collectRecap, isRealUserMessage } from '../lib/recap.mjs'
 import { labelFor, withLabel } from '../lib/labels.mjs'
 import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
 import { buildHandoff, writeHandoff, stampOf, safeName } from '../lib/handoff.mjs'
@@ -1102,8 +1103,46 @@ test('collectApp：待重启标记过期要说明，而不是继续说「重启�
 
 /* ------------------------- 只管本会话（2026-12-02 用户定） */
 
-/** 造一个能读出归属的会话：一条 session 头 + 一条 turn/start + 若干 tool/call。 */
-async function writeSessionFixture(root, id, cwd, calls = []) {
+test('collectRecap：只收真实用户消息，注入内容不算一次方向；每轮附上那一轮动过的文件', withTmp(async (dir) => {
+  const zlib = await import('node:zlib')
+  if (typeof zlib.zstdCompressSync !== 'function') return // Node < 22
+  const id = 'session-recap-0001'
+  const sdir = join(dir, '--proj--', id)
+  mkdirSync(sdir, { recursive: true })
+  const now = Date.now()
+  const um = (text, kind = 'user') => JSON.stringify({
+    type: 'user/message',
+    time: now - 5000,
+    data: { role: 'user', source: { kind }, content: [{ type: 'text', text }] },
+  })
+  const lines = [
+    JSON.stringify({ type: 'session', id, createdAt: now - 9000, cwd: dir }),
+    JSON.stringify({ type: 'session/title', data: { title: '把收尾改成复盘' } }),
+    JSON.stringify({ type: 'turn/start', time: now - 8000 }),
+    um('先看看归档那个判断'),
+    JSON.stringify({ type: 'tool/call', time: now - 7000, data: { name: 'edit', arguments: JSON.stringify({ file_path: join(dir, 'a.js') }) } }),
+    um('<system-reminder>注入的提醒不算方向</system-reminder>', 'system'),
+    JSON.stringify({ type: 'turn/start', time: now - 6000 }),
+    um('改成读正文的复盘'),
+    JSON.stringify({ type: 'tool/call', time: now - 5000, data: { name: 'pwsh', arguments: JSON.stringify({ command: `node ${join(dir, 'b.mjs')} ` }) } }),
+  ]
+  writeFileSync(join(sdir, 'session.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(lines.join('\n'))))
+
+  // 噪声判定本身
+  assert.equal(isRealUserMessage({ role: 'user', content: [{ type: 'text', text: '正常一句' }] }), true)
+  assert.equal(isRealUserMessage({ role: 'user', content: [{ type: 'text', text: '<system-reminder>x' }] }), false)
+  assert.equal(isRealUserMessage({ role: 'user', content: [{ type: 'text', text: 'Spine extract. 这是旧内容摘录' }] }), false)
+
+  const r = collectRecap(join(sdir, 'session.jsonl.zstd'), { cwd: dir })
+  assert.equal(r.ok, true)
+  assert.equal(r.title, '把收尾改成复盘')
+  assert.deepEqual(r.turns.map((t) => t.text), ['先看看归档那个判断', '改成读正文的复盘'], '注入内容不能算一次方向')
+  assert.deepEqual(r.turns[0].writes, ['a.js'], '每轮附上那一轮改过的文件（相对 cwd）')
+  assert.deepEqual(r.turns[1].writes, ['b.mjs'])
+  assert.ok(r.files.some((f) => f.path === 'a.js' && f.hits === 1), '文件热度表要算上')
+}))
+
+/** 造一个能读出归属的会话：一条 session 头 + 一条 turn/start + 若干 tool/call。 */async function writeSessionFixture(root, id, cwd, calls = []) {
   const zlib = await import('node:zlib')
   if (typeof zlib.zstdCompressSync !== 'function') return false
   const sdir = join(root, '--proj--', id)
