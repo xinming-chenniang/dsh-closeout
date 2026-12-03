@@ -4,7 +4,7 @@
  *
  * v0.2 相对 v0.1 的三处改动（都是被实际使用逼出来的，不是功能堆砌）：
  *
- *   1. **答案先行**：输出第一行是判断（能不能删），清单只是依据。以前输出「3 个警告」，
+ *   1. **答案先行**：输出第一行是判断（能不能结束 / 归档 / 删除），清单只是依据。以前输出「3 个警告」，
  *      但被问的问题是「我该不该关」。
  *   2. **接上会话**：读 DSH 会话库的**元数据**（调用次数 / 跨天 / 上下文峰值），作为**读数**印在结论下方。
  *      **只读事件类型与时间，不读对话正文。**
@@ -197,9 +197,17 @@ Where the facts come from (all read-only)
   gates  --local <dir>: that workspace's rules-lock / root-registry / rules-audit, only if present
 
 Decision order (session scope)
-  1. any blocker touched by THIS session (dirty repo / untracked / unpushed / new scratch files)
-     -> "archive, but do not delete"
-  2. none of the above -> "safe to archive or delete"
+  Three gates, each one step stricter than the last: stop -> archive -> delete.
+  1. something must come back to THIS session (e.g. a schedule still bound to it)
+     -> "do not move on yet"
+  2. something you can foresee needing to come back for (unfinished handoff ledger entry)
+     -> "you can stop here; do not archive"
+  3. something this session left that only lives on disk (dirty repo / untracked / unpushed /
+     new scratch files) -> "archive is fine; do not delete"
+  4. none of the above -> "safe to stop, archive or delete"
+
+  "Is the user still waiting on an answer?" is NOT judged automatically (2026-12-04, user decision):
+  the tool cannot read intent, so that one stays a self-check for the human.
 
   Session length (calls / days / context) and the handoff ledger are READOUTS, not criteria.
   Running closeout already means you are wrapping up, so this tool does not answer "does this
@@ -245,11 +253,18 @@ What it deliberately never does
          —— 只作**读数**，不作判据
   本机门 --local <dir>：该工作区的 规则锁 / 根级登记 / 规则审计，文件存在才跑
   定时任务 ~/.dsh/storages/schedule.json（或 --schedule-file）：**仍绑在会话上**的 active 任务
-          （target.kind=session）列进「顺手看一眼」；自动化任务应解绑为 new_once / new
+          （target.kind=session）列进「必须处理」（拦「结束会话」：投递只会进这个会话，人一走就没人看）
 
 判定顺序（会话口径）
-  1. 有**本会话碰过**的 blocker（脏仓 / 未跟踪 / 未推 / 临时目录里刚写出来的文件）→「可以归档；先别删」
-  2. 都没有 →「可以归档或删除」
+  三道门槛，一步比一步严：结束 → 归档 → 删除。
+  1. 有东西必须回到**本会话**才能办（如仍绑在本会话上的定时任务）→「先别结束」
+  2. 有可预知将来要回来处理的事（交接件台账没理清 / 状态段缺失）→「可以结束；先别归档」
+  3. 有本会话留下的、只活在磁盘上的东西（脏仓 / 未跟踪 / 未推 / 临时目录里刚写出来的文件）
+     →「可以归档；先别删」
+  4. 都没有 →「可以结束、归档、删除」
+
+  「还有没有悬空的问题在等人回答」**不自动判**（2026-12-04 用户定）：工具读不懂意图，
+  这一条留给人自查。
 
   会话长度（调用次数 / 跨天 / 上下文）与台账有无，都只是**读数**，不参与结论：
   跑收尾本身就是在交接，所以本工具不回答「该不该写交接件」。
@@ -314,11 +329,20 @@ function runSession(opts, cwd0) {
   const t = opts.zh ? TEXT.zh : TEXT.en
   const r = collect(opts, cwd0)
   const v = conclude(r)
-  const verdictText = v.level === 'no-delete' ? t.verdictNoDelete(v.blockers) : t.verdictSafe
+  const verdictText = v.level === 'stay-open'
+    ? t.verdictStayOpen(v.kinds.stay)
+    : v.level === 'no-archive'
+      ? t.verdictNoArchive(v.kinds.archive)
+      : v.level === 'no-delete'
+        ? t.verdictNoDelete(v.kinds.disk)
+        : t.verdictSafeAll
 
   const payload = {
     verdict: v.level,
     verdictText,
+    // v0.10：blockers 保留为总数（旧消费者不炸），新增按门槛分段的计数。
+    blockers: v.blockers,
+    blockersByKind: v.kinds,
     cwd: r.cwd,
     hours: r.hours,
     repos: r.repos,
@@ -384,7 +408,7 @@ function runSession(opts, cwd0) {
     }
   }
 
-  if (opts.strict && v.level !== 'safe') process.exit(1)
+  if (opts.strict && v.level !== 'safe-all') process.exit(1)
   process.exit(0)
 }
 

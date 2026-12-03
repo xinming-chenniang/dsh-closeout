@@ -349,13 +349,20 @@ test('render：会话的 cwd 与当前目录不同树时，必须出现提示', 
     handoff: { exists: false, note: '台账没有本会话交接件', cwdMismatch: 'D:\\dsh' },
     must: [], glance: [], fine: [], skipped: [],
   }
-  assert.match(render(r, TEXT.zh, 'safe', TEXT.zh.verdictSafe), /记录的目录是 D:\\dsh/)
+  assert.match(render(r, TEXT.zh, 'safe-all', TEXT.zh.verdictSafeAll), /记录的目录是 D:\\dsh/)
 })
 
-test('conclude：只看磁盘事实（交接判据已退役，不再产生 write-handoff）', () => {
-  assert.equal(conclude({ must: [{ text: 'x' }], handoff: { exists: false } }).level, 'no-delete')
-  assert.equal(conclude({ must: [], handoff: { exists: false } }).level, 'safe')
-  assert.equal(conclude({ must: [], handoff: { exists: true } }).level, 'safe')
+test('conclude：三段门槛逐级累加（结束 → 归档 → 删除）', () => {
+  assert.equal(conclude({ must: [{ text: 'x', kind: 'stay' }] }).level, 'stay-open')
+  assert.equal(conclude({ must: [{ text: 'x', kind: 'archive' }] }).level, 'no-archive')
+  assert.equal(conclude({ must: [{ text: 'x', kind: 'disk' }] }).level, 'no-delete')
+  assert.equal(conclude({ must: [{ text: 'x' }] }).level, 'no-delete', '没标 kind 的按 disk 算')
+  // 更早那段有 blocker 时，后面两段一并挡住
+  const mixed = conclude({ must: [{ kind: 'disk' }, { kind: 'stay' }, { kind: 'archive' }] })
+  assert.equal(mixed.level, 'stay-open')
+  assert.deepEqual(mixed.kinds, { stay: 1, archive: 1, disk: 1 })
+  assert.equal(mixed.blockers, 3)
+  assert.equal(conclude({ must: [] }).level, 'safe-all', 'safe 已改名 safe-all（2026-12-04 用户定）')
 })
 
 test('render：结论句在最前；读数行只报数、不带判定', () => {
@@ -369,8 +376,8 @@ test('render：结论句在最前；读数行只报数、不带判定', () => {
   assert.ok(lines.findIndex((l) => l.startsWith('结论')) < lines.findIndex((l) => l.startsWith('必须处理')), '结论必须先出现')
   assert.match(out, /先别删/)
 
-  const safe = render({ ...r, must: [] }, TEXT.zh, 'safe', TEXT.zh.verdictSafe)
-  assert.match(safe, /可以直接归档或删除/)
+  const safe = render({ ...r, must: [] }, TEXT.zh, 'safe-all', TEXT.zh.verdictSafeAll)
+  assert.match(safe, /可以结束、归档、删除/)
   assert.match(safe, /会话读数/)
   assert.doesNotMatch(safe, /该不该交接|删之前先写交接件/, '收尾本身就是交接，输出里不该再出现这种判定')
 })
@@ -453,8 +460,10 @@ test('CLI 直接跑：退出码 0，--json 是合法 JSON 且含结论字段', (
   const out = execFileSync(process.execPath, ['bin/closeout.mjs', '--json'], { cwd: here, encoding: 'utf8' })
   const j = JSON.parse(out)
   assert.ok(Array.isArray(j.repos))
-  assert.ok(['no-delete', 'safe'].includes(j.verdict), `verdict 取值意外：${j.verdict}`)
+  assert.ok(['stay-open', 'no-archive', 'no-delete', 'safe-all'].includes(j.verdict), `verdict 取值意外：${j.verdict}`)
   assert.equal(typeof j.verdictText, 'string')
+  assert.equal(typeof j.blockers, 'number')
+  assert.deepEqual(Object.keys(j.blockersByKind).sort(), ['archive', 'disk', 'stay'])
   assert.ok(Array.isArray(j.must) && Array.isArray(j.skipped))
 })
 
@@ -532,7 +541,7 @@ test('buildReport：四段齐全，且不写「原会话：」行', withTmp(asyn
     session: null,
     handoff: { exists: false, dir: join(dir, 'handoffs') },
   }
-  const text = buildReport(r, { level: 'safe', blockers: 0 })
+  const text = buildReport(r, { level: 'safe-all', blockers: 0 })
   for (const h of ['## 结论', '## 做了什么', '## 当前状态', '## 未决 / 下一步', '## 回滚点']) {
     assert.ok(text.includes(h), `缺少 ${h}`)
   }
@@ -806,7 +815,7 @@ test('sessionBoundSchedules：只报 active 且 kind=session，结束的一次�
   assert.equal(activeSchedules(items).length, 2)
 })
 
-test('collect：定时任务绑在会话上要进「顺手看一眼」，且不拦删除', withTmp(async (dir) => {
+test('collect：定时任务绑在会话上进「必须处理」（kind=stay，拦结束会话）', withTmp(async (dir) => {
   const sched = join(dir, 'schedule.json')
   writeFileSync(sched, JSON.stringify({ tables: { tasks: {
     'schedule-x': { record: { id: 'schedule-x', title: '月度任务' }, status: 'active', target: { kind: 'session', sessionId: 'session-deadbeef' } },
@@ -814,9 +823,11 @@ test('collect：定时任务绑在会话上要进「顺手看一眼」，且不�
   const opts = parseArgs(['--sessions-dir', join(dir, 'nope'), '--handoffs', join(dir, 'none')])
   opts.scheduleFile = sched
   const r = collect(opts, dir)
-  assert.equal(r.must.length, 0, '绑定会话不是删除门槛')
-  const hit = r.glance.find((x) => x.id === 'schedule-session-bound')
-  assert.ok(hit, '必须报出来')
+  const hit = r.must.find((x) => x.id === 'schedule-session-bound')
+  assert.ok(hit, '必须报出来，且进的是必须处理')
+  assert.equal(hit.kind, 'stay', '绑在本会话上的任务拦的是「结束会话」')
+  assert.equal(conclude(r).level, 'stay-open', '结论必须是先别结束')
+  assert.equal(r.glance.filter((x) => x.id === 'schedule-session-bound').length, 0)
   assert.match(hit.text, /1 条绑在\*?\*?本会话\*?\*?上/)
   assert.match(hit.text, /月度任务/)
   assert.equal(r.schedules.bound.length, 1)
@@ -1013,8 +1024,8 @@ test('collect：定时任务只报绑在**本会话**上的，绑在别的会话
     '--handoffs', join(dir, 'none'), '--schedule-file', sched, '--repo', join(dir, 'no-repo'),
   ])
   const r = collect(opts, dir)
-  const hit = r.glance.find((x) => x.id === 'schedule-session-bound')
-  assert.ok(hit, JSON.stringify(r.glance))
+  const hit = r.must.find((x) => x.id === 'schedule-session-bound')
+  assert.ok(hit, JSON.stringify(r.must))
   assert.match(hit.text, /我这条/)
   assert.doesNotMatch(hit.text, /别人的/, '绑在别的会话上的不归本次收尾管')
   assert.equal(r.schedules.bound.length, 1)
