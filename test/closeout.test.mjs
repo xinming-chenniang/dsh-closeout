@@ -24,7 +24,7 @@ import { collect, conclude, sameTree, localGates, touchedBySession } from '../li
 import { checkProfile, collectApp, concludeApp, parseMem, readPatchNames, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
 import { render, renderLadder, TEXT } from '../lib/render.mjs'
 import { buildActions, verdictOf } from '../lib/matrix.mjs'
-import { collectRecap, isRealUserMessage } from '../lib/recap.mjs'
+import { buildPhases, collectRecap, isRealUserMessage } from '../lib/recap.mjs'
 import { labelFor, withLabel } from '../lib/labels.mjs'
 import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
 import { buildHandoff, writeHandoff, stampOf, safeName } from '../lib/handoff.mjs'
@@ -1140,9 +1140,30 @@ test('collectRecap：只收真实用户消息，注入内容不算一次方向�
   assert.deepEqual(r.turns[0].writes, ['a.js'], '每轮附上那一轮改过的文件（相对 cwd）')
   assert.deepEqual(r.turns[1].writes, ['b.mjs'])
   assert.ok(r.files.some((f) => f.path === 'a.js' && f.hits === 1), '文件热度表要算上')
+  assert.equal(r.phases.length, 2, '两轮改的文件毫无交集 → 两段，而不是「说一句算一次方向」')
 }))
 
-/** 造一个能读出归属的会话：一条 session 头 + 一条 turn/start + 若干 tool/call。 */async function writeSessionFixture(root, id, cwd, calls = []) {
+test('buildPhases：按「这一轮还在不在改同一批文件」切段，不按句子数', () => {
+  const T = (at, text, writes) => ({ at, text, writes })
+  const turns = [
+    T(1, 'a', ['x.js']),
+    T(2, 'b', ['x.js', 'y.js']), // 与上一轮有交集 → 同一件事的推进
+    T(3, 'c', []), // 没动文件 → 并入当前段（纯讨论不另起一段）
+    T(4, 'd', ['z.js']), // 完全不交集 → 换了一摊事
+    T(5, 'e', ['z.js']),
+  ]
+  const p = buildPhases(turns)
+  assert.equal(p.length, 2, '5 轮 2 段：交集结段，不是一句一段')
+  assert.deepEqual(p[0].files.sort(), ['x.js', 'y.js'])
+  assert.equal(p[0].n, 3)
+  assert.equal(p[1].n, 2)
+  assert.equal(p[1].at, 4, '段的起点是那轮换事的第一句')
+  assert.equal(buildPhases([]).length, 0)
+  assert.equal(buildPhases([T(1, 'only', ['q.js'])]).length, 1)
+})
+
+/** 造一个能读出归属的会话：一条 session 头 + 一条 turn/start + 若干 tool/call。 */
+async function writeSessionFixture(root, id, cwd, calls = []) {
   const zlib = await import('node:zlib')
   if (typeof zlib.zstdCompressSync !== 'function') return false
   const sdir = join(root, '--proj--', id)
