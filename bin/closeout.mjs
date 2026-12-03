@@ -155,7 +155,8 @@ app options (closing DSH itself):
   --profile <dir>     DSH profile to verify (default: the most recently changed one)
   --restart-dir <d>   where dsh-plugin-restart keeps pending-restart.json
   --restart-max-age <n>  a restart result older than n days is reference only (default: 7)
-  --recent-minutes <n> sessions written within n minutes count as live (default: 15)
+  --recent-minutes <n> readout only: how many sessions were written within n minutes (default: 15)
+                       (no longer a criterion — 2026-12-04)
   --max-sessions <n>  how many recent sessions to decompress (default: 20)
 
 shared options:

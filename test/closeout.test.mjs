@@ -725,7 +725,7 @@ test('scanSessions：60 次调用且末尾 interrupted 的会话进「顺手看�
   assert.equal(r.must.length, 0)
 }))
 
-test('scanSessions：excludeId 把本会话排掉，否则关闭/重启永远挂 !（2026-12-04）', withTmp(async (dir) => {
+test('scanSessions：excludeId 只影响「最近在写」的读数，不再有那条判据（2026-12-04）', withTmp(async (dir) => {
   const zlib = await import('node:zlib')
   if (typeof zlib.zstdCompressSync !== 'function') return // Node < 22
   const root = join(dir, 'sessions')
@@ -748,13 +748,12 @@ test('scanSessions：excludeId 把本会话排掉，否则关闭/重启永远挂
   assert.equal(all.glance.filter((g) => g.id === 'app-sessions-open').length, 1)
 
   const withoutSelf = scanSessions({ sessionsDir: root, recentMinutes: 15, maxSessions: 5, minCalls: 50, excludeId: self })
-  assert.equal(withoutSelf.stats.recent, 1, '本会话不该被算成「有会话在写」')
+  assert.equal(withoutSelf.stats.recent, 1, '本会话不该被算进「最近在写」的读数')
   assert.equal(withoutSelf.stats.selfExcluded, 1)
-  assert.match(
-    withoutSelf.glance.find((g) => g.id === 'app-sessions-recent')?.text ?? '',
-    /本会话已排除/,
-    '排掉了要说一声，不能悄悄少一个数',
-  )
+  // 「最近 N 分钟有会话在写」已不是判据（2026-12-04 用户定：恒真、没区分力）——
+  // 它只能作为 stats.recent 的读数存在，不许再产出 glance 项。
+  assert.equal(all.glance.filter((g) => g.id === 'app-sessions-recent').length, 0, '这条判据必须消失')
+  assert.equal(withoutSelf.glance.filter((g) => g.id === 'app-sessions-recent').length, 0)
 }))
 
 test('readPendingRestart：没标记 / 标记坏了 要分开', withTmp(async (dir) => {
