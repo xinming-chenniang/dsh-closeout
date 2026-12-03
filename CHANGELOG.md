@@ -4,35 +4,46 @@
 
 ## 0.10.0 — 未发布（2026-12-04）
 
-**结论从「只拦删除」改成「三段门槛」：结束 → 归档 → 删除，逐级累加。**（2026-12-04 用户定）
+**结论从「只拦删除」改成五步阶梯：结束 → 归档 → 删除 → 关闭 DSH → 重启 DSH。**（2026-12-04 用户定）
 
 原设计只拦删除（理由是归档可逆），结果是「可以归档」这半句在任何输入下都成立 ——
 一个字面上永远为真的判断，占着输出的第一行却不携带信息。改法不是删掉它，而是承认归档也有代价：
 **回来要先取消归档**。所以「能预知将来要回来处理」的事，要么先处理完再归档，要么就别归档。
+第五步「关闭/重启」接在后面：它们是**另一根轴**（应用），与会话轴互不级联 ——
+脏仓不该拦关闭应用，删一个会话也不该拦重启。
 
-三个动作的定义：
+五个动作的定义：
 
 - **结束会话** = 注意力移开，之后的工作都不需要人再打开这个会话；
 - **归档** = 从活动列表挪走，回来要先点「取消归档」；
-- **删除** = 不可逆。
+- **删除** = 不可逆；
+- **关闭 DSH** = 进程停；关了要能再起来（profile 得是好的）；
+- **重启 DSH** = 关闭 + 启动；除关闭的条件外，还要上次重启没留坑、待生效的改动不把应用弄挂。
 
-`must` 的每一项现在带 `kind`，`conclude()` 据此给出四档：
+实现分两层：`lib/checks.mjs#conclude` 算会话轴四档，`lib/matrix.mjs#buildActions` 把两根轴拼成五行，
+`verdictOf` 报最前面被挡住的那一步。
 
 | level | 触发 | 含义 |
 |---|---|---|
 | `stay-open` | 有 `kind: stay` | 有东西必须回到本会话才能办 → **先别结束** |
 | `no-archive` | 有 `kind: archive` | 有将来要回来处理的事 → 可以结束；先别归档 |
 | `no-delete` | 有 `kind: disk` | 还有东西只活在磁盘上 → 可以归档；先别删 |
-| `safe-all` | 都没有 | 可以结束、归档、删除 |
+| `no-exit` | 有 `kind: exit` | 关了可能回不来（profile 坏 / bundle 装不上）→ **先别关闭** |
+| `no-restart` | 有 `kind: restart` | 上次重启没恢复好 / 待生效改动有风险 → 可以关闭；先别重启 |
+| `safe-all` | 都没有 | 五步全通 |
 
 - `schedule-session-bound` 由「顺手看一眼」升为**必须处理**（`kind: stay`）：绑在本会话上的定时任务，
   投递只会进这个会话，人一走就没人看 —— 这既是「结束会话」的门槛，也让「归档后任务失效」从提醒变成前置条件。
-- `handoff-name-status` 标 `kind: archive`；脏仓 / 未推 / 临时文件 / 本机门标 `kind: disk`（没标 kind 的一律按 `disk`，宁严勿松）。
+- `handoff-name-status` 标 `kind: archive`；脏仓 / 未推 / 临时文件 / 本机门标 `kind: disk`；
+  profile 坏标 `kind: exit`；上次重启失败标 `kind: restart`（没标 kind 的一律按 `disk`，宁严勿松）。
 - **不自动判「还有悬空的问题在等人回答」**（用户定）：工具读不懂意图，硬判只会变成误报 —— 留作 SKILL 第 4 步的自查句。
-- **breaking**：`--json` 的 `verdict` 取值改为 `stay-open` / `no-archive` / `no-delete` / `safe-all`（`safe` 不再出现），
-  新增 `blockers`（总数）与 `blockersByKind`。
-- `--strict`：任一段门槛有 blocker → 退出码 1（语义不变，覆盖面变宽）。
-- 文案（中/英）、`--report` 结论段、`--explain` 判定顺序、SKILL 第 4 步、README / BEHAVIOR / LINEAGE 同步；测试 75 项全绿。
+- **一次跑全五行**：`closeout` 默认同时采集应用轴（约 +1s），`--no-app` 可跳过。`closeout app` 保留为详情页。
+- 渲染：结论句只答「最前面那道坎」，下面五行阶梯答「五个动作各能不能做」；连续被挡的行写「同上」，
+  全通时不铺五行 ✓（五行全绿同样是恒真常量）。
+- **breaking**：`--json` 的 `verdict` 取值改为 `stay-open` / `no-archive` / `no-delete` / `no-exit` / `no-restart` / `safe-all`
+  （`safe` 不再出现），新增 `blockersByKind` 与 `actions`（五行明细）。
+- `--strict`：任一动作有 blocker → 退出码 1（语义不变，覆盖面变宽）。
+- 文案（中/英）、`--report` 结论段、`--explain` 判定顺序、SKILL 第 4 步、README / BEHAVIOR / LINEAGE / DETAILS 同步；测试 80 项全绿。
 
 ## 0.9.9 — 未发布（2026-12-02）
 

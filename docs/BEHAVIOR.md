@@ -31,7 +31,7 @@ closeout 0.9.0 —— 行为自述（--explain）
 | 临时目录「刚写出来」的文件 | `lib/files.mjs#listRecentFiles` + `lib/checks.mjs` 归属过滤 | `closeout --temp . --json` | 窗口 = 本会话起点（**最早一条 `turn/start`**；显式 `--hours N` 才改成固定小时窗）；归属 = 本会话工具调用写过的路径；数量是**本会话写的总数**，明细只列 12 个 |
 | 会话读数（**不判**） | `lib/session.mjs#readSession` + `lib/checks.mjs` | `closeout --json \| grep -A6 sessionInfo` | 只有 calls / span / maxTotalTokens 等读数；**没有** needed / reasons 字段（v0.9.0 起判据已删） |
 | 交接件台账 | `lib/session.mjs#readHandoffs` | `ls ~/.dsh/handoffs` | 认 `原会话：` 行；非单会话收口跳过；只印成「会话读数」 |
-| 结论三段 | `lib/checks.mjs#conclude` | `closeout --json \| grep -E 'verdict\|blockersByKind'` | `stay-open` / `no-archive` / `no-delete` / `safe-all`（v0.10.0 起 `safe` 改名 `safe-all`；逐级累加：结束 → 归档 → 删除） |
+| 结论五步 | `lib/checks.mjs#conclude`（会话轴四档）+ `lib/matrix.mjs#buildActions/verdictOf`（拼五行） | `closeout --json \| grep -E 'verdict\|actions'` | 会话轴 `stay-open` / `no-archive` / `no-delete`；应用轴 `no-exit` / `no-restart`；全通 `safe-all`（v0.10.0 起 `safe` 改名 `safe-all`）。两轴互不级联 |
 | 定时任务绑会话 | `lib/schedules.mjs#activeSchedules/sessionBoundSchedules` + `lib/checks.mjs` 第 6 项 | `closeout --json \| grep -A4 schedules` | 只读 `~/.dsh/storages/schedule.json` 的元数据；`target.kind === "session"` 的 active 任务 → **必须处理**（`kind: stay`，拦「结束会话」）；读不到任务库 → `skipped`（`schedule-unreadable`） |
 | 本机门 | `lib/checks.mjs#localGates` | `closeout --local D:\dsh` | 没有那三个脚本时进 `skipped`（明说没查） |
 | 宿主内存态 | 代码里没有对应读取（刻意） | `closeout --json \| grep host-memory` | 永远进 `skipped`（`host-memory`）：后台 jobs / 终端 / 挂起的审批只在宿主进程里 —— **读不到 ≠ 没问题** |
@@ -43,6 +43,13 @@ $ closeout --zh --repo . --hours 6
 收口 —— 关会话之前的体检 · 会话 77edff2f · 416 次调用 · 跨 1 天 · 上下文 569k · 末次 2026-10-24 04:47
 ────────────────────────────────────────────
 结论：✗ 可以归档；先别删 —— 还有 1 件东西只活在磁盘上
+
+能到哪一步（越往下越重）：
+  ✓ 结束会话
+  ✓ 归档
+  ✗ 删除      D:/work/api → 1 已修改…（共 1 项）
+  ! 关闭 DSH  顺手看一眼 2 项
+  ✓ 重启 DSH
 
 会话读数：台账没有本会话交接件
 

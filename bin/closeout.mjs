@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync, realpathSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { collect, conclude } from '../lib/checks.mjs'
 import { collectApp, concludeApp } from '../lib/app.mjs'
+import { buildActions, verdictOf } from '../lib/matrix.mjs'
 import { TEXT, render } from '../lib/render.mjs'
 import { buildHandoff, safeName, writeHandoff } from '../lib/handoff.mjs'
 import { buildReport } from '../lib/report.mjs'
@@ -49,7 +50,7 @@ export function parseArgs(argv) {
     repos: [], temp: [], hours: 12, hoursExplicit: false, json: false, strict: false, zh: false, help: false,
     session: null, sessionsDir: null, handoffs: null, scheduleFile: null,
     local: null, handoff: false, task: null, force: false, dryRun: false, cwdFromSession: false,
-    cwd: null, report: false, reportOut: null, explain: false,
+    cwd: null, report: false, reportOut: null, explain: false, withApp: true,
     recentMinutes: 15, maxSessions: 20, appName: 'DeepSeek Harness', profile: null, restartDir: null, restartMaxAge: 7,
   }
   let args = argv
@@ -97,6 +98,7 @@ export function parseArgs(argv) {
     else if (a === '--restart-dir') o.restartDir = next()
     else if (a === '--restart-max-age') o.restartMaxAge = Number(next())
     else if (a === '--json') o.json = true
+    else if (a === '--no-app') o.withApp = false
     else if (a === '--strict') o.strict = true
     else if (a === '--zh' || a === '--cn') o.zh = true
     else if (a === '--help' || a === '-h') o.help = true
@@ -136,6 +138,7 @@ session options:
   --cwd-from-session  use the session's recorded cwd as the working directory
                       (the desktop client cannot read cwd from the event window)
   --explain           print how this tool decides (data sources, order, every override)
+  --no-app            skip the app-side rows (close / restart DSH); the ladder loses two rungs
   --report            print a wrap-up report skeleton (stdout only)
   --report-out <f>    write the report to this file (relative paths resolve against the
                       workspace root, NOT the cwd)
@@ -196,18 +199,19 @@ Where the facts come from (all read-only)
           claims this session (an '原会话：' line). Reported as a readout, never as a criterion.
   gates  --local <dir>: that workspace's rules-lock / root-registry / rules-audit, only if present
 
-Decision order (session scope)
-  Three gates, each one step stricter than the last: stop -> archive -> delete.
-  1. something must come back to THIS session (e.g. a schedule still bound to it)
-     -> "do not move on yet"
-  2. something you can foresee needing to come back for (unfinished handoff ledger entry)
-     -> "you can stop here; do not archive"
-  3. something this session left that only lives on disk (dirty repo / untracked / unpushed /
-     new scratch files) -> "archive is fine; do not delete"
-  4. none of the above -> "safe to stop, archive or delete"
+Decision order (one run, five rungs — stop / archive / delete / close DSH / restart DSH)
+  Session axis (stop -> archive -> delete, each rung gated by the ones before it):
+    stay    something must come back to THIS session (e.g. a schedule bound to it)    -> no stop
+    archive a handoff ledger entry you will have to come back for                     -> no archive
+    disk    things this session left that only live on disk (dirty repo / untracked
+            / unpushed / new scratch files)                                            -> no delete
+  App axis (independent of the session axis):
+    exit    closing now would leave you unable to get back in (broken profile / a
+            bundle that will not load)                                                 -> no close
+    restart the last restart did not recover / restarting would stall                 -> no restart
 
-  "Is the user still waiting on an answer?" is NOT judged automatically (2026-12-04, user decision):
-  the tool cannot read intent, so that one stays a self-check for the human.
+  Unanswered questions ("is the user still waiting on an answer?") are NOT judged
+  automatically (2026-12-04, user decision) — the tool cannot read intent.
 
   Session length (calls / days / context) and the handoff ledger are READOUTS, not criteria.
   Running closeout already means you are wrapping up, so this tool does not answer "does this
@@ -255,13 +259,14 @@ What it deliberately never does
   定时任务 ~/.dsh/storages/schedule.json（或 --schedule-file）：**仍绑在会话上**的 active 任务
           （target.kind=session）列进「必须处理」（拦「结束会话」：投递只会进这个会话，人一走就没人看）
 
-判定顺序（会话口径）
-  三道门槛，一步比一步严：结束 → 归档 → 删除。
-  1. 有东西必须回到**本会话**才能办（如仍绑在本会话上的定时任务）→「先别结束」
-  2. 有可预知将来要回来处理的事（交接件台账没理清 / 状态段缺失）→「可以结束；先别归档」
-  3. 有本会话留下的、只活在磁盘上的东西（脏仓 / 未跟踪 / 未推 / 临时目录里刚写出来的文件）
-     →「可以归档；先别删」
-  4. 都没有 →「可以结束、归档、删除」
+判定顺序（一次跑出五步阶梯：结束 / 归档 / 删除 / 关闭 DSH / 重启 DSH）
+  会话轴（结束 → 归档 → 删除，后一步包含前一步的门槛）：
+    stay    有东西必须回到**本会话**才能办（如仍绑在本会话上的定时任务）→ 不许结束
+    archive 有将来要回来处理的交接件（台账没理清 / 缺状态段）        → 不许归档
+    disk    有本会话留下、只活在磁盘上的东西（脏仓 / 未跟踪 / 未推 / 临时文件）→ 不许删除
+  应用轴（与会话轴独立，互不级联）：
+    exit    关了就可能回不来（profile 坏 / bundle 装载不了）        → 不许关闭
+    restart 上次重启没恢复好 / 这批改动重启后有风险                  → 不许重启
 
   「还有没有悬空的问题在等人回答」**不自动判**（2026-12-04 用户定）：工具读不懂意图，
   这一条留给人自查。
@@ -324,25 +329,42 @@ function main(argv) {
   runSession(opts, cwd0)
 }
 
-/** 关本会话的自检（默认口径）：会话读数 + 该目录的磁盘事实。 */
+/** 关本会话的自检（默认口径）：会话读数 + 该目录的磁盘事实 + 关闭/重启两道。 */
 function runSession(opts, cwd0) {
   const t = opts.zh ? TEXT.zh : TEXT.en
   const r = collect(opts, cwd0)
   const v = conclude(r)
-  const verdictText = v.level === 'stay-open'
+  // 应用轴（关闭 / 重启）在同一趟里一起判 —— 五步阶梯要一次给全（2026-12-04 用户定）。
+  // local 传 null：会话口径已经跑过本机门，不要在应用侧再跑一遍。
+  const rApp = opts.withApp === false ? null : collectApp({ ...opts, local: null }, cwd0)
+  const actions = buildActions(r, rApp)
+  const level = verdictOf(actions)
+  const at = (name) => actions.find((a) => a.action === name)
+  const verdictText = level === 'stay-open'
     ? t.verdictStayOpen(v.kinds.stay)
-    : v.level === 'no-archive'
+    : level === 'no-archive'
       ? t.verdictNoArchive(v.kinds.archive)
-      : v.level === 'no-delete'
+      : level === 'no-delete'
         ? t.verdictNoDelete(v.kinds.disk)
-        : t.verdictSafeAll
+        : level === 'no-exit'
+          ? t.verdictExit(at('exit')?.blockers.length ?? 0)
+          : level === 'no-restart'
+            ? t.verdictRestart(at('restart')?.blockers.length ?? 0)
+            : t.allPass
 
   const payload = {
-    verdict: v.level,
+    verdict: level,
     verdictText,
-    // v0.10：blockers 保留为总数（旧消费者不炸），新增按门槛分段的计数。
+    // v0.10：blockers 保留为会话轴总数（旧消费者不炸），新增按门槛分段的计数与五步阶梯。
     blockers: v.blockers,
     blockersByKind: v.kinds,
+    actions: actions.map((a) => ({
+      action: a.action,
+      state: a.state,
+      level: a.level,
+      blockers: a.blockers.map((b) => ({ label: labelFor(b.id), text: b.text, next: b.next ?? null })),
+      checks: a.checks.map((b) => ({ label: labelFor(b.id), text: b.text })),
+    })),
     cwd: r.cwd,
     hours: r.hours,
     repos: r.repos,
@@ -360,7 +382,7 @@ function runSession(opts, cwd0) {
   if (opts.json) {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n')
   } else {
-    process.stdout.write(render(r, t, v.level, verdictText, { color: process.stdout.isTTY === true }) + '\n')
+    process.stdout.write(render(r, t, level, verdictText, { color: process.stdout.isTTY === true, actions }) + '\n')
   }
 
   if (opts.handoff) {
@@ -385,7 +407,7 @@ function runSession(opts, cwd0) {
   }
 
   if (opts.report) {
-    const text = buildReport(r, v, { task: opts.task ? safeName(opts.task) : undefined, workspaceRoot: r.workspace?.root })
+    const text = buildReport(r, v, { task: opts.task ? safeName(opts.task) : undefined, workspaceRoot: r.workspace?.root, actions })
     if (opts.reportOut) {
       // v0.7：相对路径解析到**工作区根**。v0.6 解析到 cwd —— 在 tmp\<任务>\ 里收尾时，
       // 报告就落进那个一次性目录，然后既没人引用、也不会被 tmp 清扫带走。
@@ -408,7 +430,7 @@ function runSession(opts, cwd0) {
     }
   }
 
-  if (opts.strict && v.level !== 'safe-all') process.exit(1)
+  if (opts.strict && level !== 'safe-all') process.exit(1)
   process.exit(0)
 }
 

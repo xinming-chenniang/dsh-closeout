@@ -22,7 +22,8 @@ import { countRecentFiles, listRecentFiles } from '../lib/files.mjs'
 import { collectCallRefs, parseSessionLines, daysSpan, readHandoffs } from '../lib/session.mjs'
 import { collect, conclude, sameTree, localGates, touchedBySession } from '../lib/checks.mjs'
 import { checkProfile, collectApp, concludeApp, parseMem, readPatchNames, readPendingRestart, readRestartResult, scanSessions } from '../lib/app.mjs'
-import { render, TEXT } from '../lib/render.mjs'
+import { render, renderLadder, TEXT } from '../lib/render.mjs'
+import { buildActions, verdictOf } from '../lib/matrix.mjs'
 import { labelFor, withLabel } from '../lib/labels.mjs'
 import { activeSchedules, extractRecords, sessionBoundSchedules } from '../lib/schedules.mjs'
 import { buildHandoff, writeHandoff, stampOf, safeName } from '../lib/handoff.mjs'
@@ -363,6 +364,82 @@ test('conclude：三段门槛逐级累加（结束 → 归档 → 删除）', ()
   assert.deepEqual(mixed.kinds, { stay: 1, archive: 1, disk: 1 })
   assert.equal(mixed.blockers, 3)
   assert.equal(conclude({ must: [] }).level, 'safe-all', 'safe 已改名 safe-all（2026-12-04 用户定）')
+})
+
+/* ---------------------------------------- 五步阶梯（2026-12-04） */
+
+test('buildActions：五步阶梯，轴内累加、轴间互不串味', () => {
+  const sess = {
+    must: [{ id: 'temp-files', kind: 'disk' }],
+    glance: [{ id: 'repo-behind', kind: 'disk' }],
+  }
+  const app = { must: [{ id: 'app-profile-broken', kind: 'exit' }], glance: [] }
+  const by = Object.fromEntries(buildActions(sess, app).map((a) => [a.action, a]))
+
+  assert.deepEqual(Object.keys(by), ['stop', 'archive', 'delete', 'exit', 'restart'], '五行顺序固定')
+  // 会话轴的 disk 只挡删除 —— 不该顺带挡住关闭/重启（应用轴是另一根轴）
+  assert.equal(by.stop.state, 'ok')
+  assert.equal(by.delete.state, 'blocked')
+  assert.equal(by.exit.state, 'blocked', 'profile 坏了 → 关了回不来')
+  assert.equal(by.restart.state, 'blocked')
+  // 应用轴的 exit 不该反过来挡住删除
+  assert.equal(by.delete.blockers.length, 1)
+  assert.equal(by.delete.blockers[0].id, 'temp-files')
+})
+
+test('buildActions：stay 挡住前三步，check 只让那一行变「!」', () => {
+  const sess = {
+    must: [{ id: 'schedule-session-bound', kind: 'stay' }],
+    glance: [{ id: 'handoff-block', kind: 'archive' }],
+  }
+  const by = Object.fromEntries(buildActions(sess, null).map((a) => [a.action, a]))
+  for (const a of ['stop', 'archive', 'delete']) assert.equal(by[a].state, 'blocked', a)
+  assert.equal(by.exit.state, 'ok', '没给应用轴数据时，关闭/重启按「没查」处理')
+  assert.equal(by.restart.state, 'ok')
+
+  const soft = Object.fromEntries(buildActions({ must: [], glance: [{ id: 'handoff-block', kind: 'archive' }] }, null).map((a) => [a.action, a]))
+  assert.equal(soft.archive.state, 'check')
+  assert.equal(soft.stop.state, 'ok')
+  assert.equal(verdictOf(buildActions({ must: [], glance: [{ id: 'handoff-block', kind: 'archive' }] }, null)), 'safe-all', 'check 不改结论')
+})
+
+test('verdictOf：报最前面被挡住的那一步', () => {
+  const mk = (kinds) => kinds.map((kind, i) => ({ id: `x${i}`, kind, text: kind }))
+  assert.equal(verdictOf(buildActions({ must: mk(['stay']) }, null)), 'stay-open')
+  assert.equal(verdictOf(buildActions({ must: mk(['archive']) }, null)), 'no-archive')
+  assert.equal(verdictOf(buildActions({ must: mk(['disk']) }, null)), 'no-delete')
+  assert.equal(verdictOf(buildActions({ must: mk(['disk']) }, { must: mk(['exit']) })), 'no-delete', '会话轴更靠前')
+  assert.equal(verdictOf(buildActions(null, { must: mk(['exit']) })), 'no-exit')
+  assert.equal(verdictOf(buildActions(null, { must: mk(['restart']) })), 'no-restart')
+  assert.equal(verdictOf(buildActions(null, null)), 'safe-all')
+})
+
+test('renderLadder：连续被挡的行写「同上」，全通时不铺五行', () => {
+  const t = TEXT.zh
+  const blocked = buildActions({ must: [{ id: 'schedule-session-bound', kind: 'stay', text: '定时任务绑在本会话上' }] }, null)
+  const out = renderLadder(blocked, t).join('\n')
+  assert.match(out, /能到哪一步/)
+  assert.match(out, /✗ 结束会话/)
+  assert.match(out, /同上/, '后两行不该把同一句话再印两遍')
+  assert.match(out, /✓ 关闭 DSH/)
+
+  const clean = buildActions({ must: [], glance: [] }, { must: [], glance: [] })
+  assert.deepEqual(renderLadder(clean, t), [], '全通时压成一句结论，不铺五行 ✓')
+})
+
+test('render：传 actions 才出现阶梯；不传时输出与旧版一致', () => {
+  const r = {
+    cwd: 'D:/x', hours: 12, repos: [], temp: [],
+    session: {}, sessionInfo: {}, handoff: { exists: false, note: '台账没有本会话交接件' },
+    must: [], glance: [], fine: [], skipped: [],
+  }
+  const plain = render(r, TEXT.zh, 'safe-all', TEXT.zh.verdictSafeAll)
+  assert.doesNotMatch(plain, /能到哪一步/)
+  const withLadder = render(r, TEXT.zh, 'no-delete', TEXT.zh.verdictNoDelete(1), {
+    actions: buildActions({ must: [{ id: 'temp-files', kind: 'disk', text: 'tmp 里写了 3 个文件' }], glance: [] }, null),
+  })
+  assert.match(withLadder, /能到哪一步/)
+  assert.match(withLadder, /✗ 删除/)
 })
 
 test('render：结论句在最前；读数行只报数、不带判定', () => {
