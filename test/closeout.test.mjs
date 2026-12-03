@@ -706,7 +706,7 @@ test('checkProfile：第三方可解析即通过；@deepseek-ai 内置包不落 
   assert.ok(c.fine.some((f) => /全部可解析/.test(f.text)))
 }))
 
-test('scanSessions：60 次调用且末尾 interrupted 的会话进「顺手看一眼」', withTmp(async (dir) => {
+test('scanSessions：60 次调用且末尾 interrupted 只作读数，不再进「顺手看一眼」（2026-12-04）', withTmp(async (dir) => {
   const zlib = await import('node:zlib')
   if (typeof zlib.zstdCompressSync !== 'function') return // Node < 22：会话这项本来整项降级
   const root = join(dir, 'sessions')
@@ -721,7 +721,8 @@ test('scanSessions：60 次调用且末尾 interrupted 的会话进「顺手看�
 
   const r = scanSessions({ sessionsDir: root, recentMinutes: 15, maxSessions: 5, minCalls: 50 })
   assert.equal(r.stats.total, 1)
-  assert.equal(r.glance.filter((g) => g.id === 'app-sessions-open').length, 1, JSON.stringify(r))
+  assert.equal(r.stats.open, 1, '读数还要数出来')
+  assert.equal(r.glance.filter((g) => g.id === 'app-sessions-open').length, 0, '它不算关门条件，不能回到 glance')
   assert.equal(r.must.length, 0)
 }))
 
@@ -745,7 +746,8 @@ test('scanSessions：excludeId 只影响「最近在写」的读数，不再有�
 
   const all = scanSessions({ sessionsDir: root, recentMinutes: 15, maxSessions: 5, minCalls: 50 })
   assert.equal(all.stats.recent, 2)
-  assert.equal(all.glance.filter((g) => g.id === 'app-sessions-open').length, 1)
+  assert.equal(all.stats.open, 2)
+  assert.equal(all.glance.filter((g) => g.id === 'app-sessions-open').length, 0, '未收口会话不是判据')
 
   const withoutSelf = scanSessions({ sessionsDir: root, recentMinutes: 15, maxSessions: 5, minCalls: 50, excludeId: self })
   assert.equal(withoutSelf.stats.recent, 1, '本会话不该被算进「最近在写」的读数')

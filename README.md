@@ -164,7 +164,7 @@ closeout --zh --report --report-out 收尾报告.md   # 要留档才写盘（相
 | 运行中的实例 | `tasklist`（Windows）/ `ps`（macOS·Linux）匹配映像名，默认 `DeepSeek Harness`；可 `--app-name` 换 | 只报 PID 与内存，**不阻止退出** |
 | 待重启标记 | `~/.dsh/dsh-plugin-restart/pending-restart.json` 且 `dismissedAt === null` | 有 → 顺手看一眼（重启前改动不生效）；**超过 `--restart-max-age`（默认 7 天）→ 明说「已过期，多半是重启过但标记没清」** |
 | 上次重启结果 | `restart-result.json` 的 `ok / phase`（`relaunched` / `relaunched-no-window` / …） | 新鲜且失败 → **必须处理**（当前实例可能半残）；成功 → 不用管；**超过 `--restart-max-age`（默认 7 天）→ 只作参考**；`ok=true` 的 `relaunched-no-window` 且此刻有进程在跑 → 只作参考（历史现象，不是当前故障） |
-| 会话库整体 | 最近 `--recent-minutes`（默认 15）有写入的会话；最近 `--max-sessions`（默认 20）个解元数据找末尾未收口 | 有 → 顺手看一眼；解不开 → 没查的 |
+| 会话库整体 | 只作**读数**：最近 `--recent-minutes`（默认 15）有写入的会话数、`--max-sessions`（默认 20）里末尾未收口的会话数 —— 都在 `--json` 的 `app.sessions` | 不进任何判据；解不开 → 没查的 |
 | profile 配置完整性 | `package.json` 可解析、`dsh.profile.bundles` 非空、每个 bundle 在 `dependencies` 或 `node_modules` 里可解析、`link:`/`file:` 目标存在；`@deepseek-ai/*` 内置包（打在 app.asar 里）放行 | 断裂 → **必须处理**（下次起不来） |
 | 装了没装载 | `dependencies` 里有、`bundles` 里没有、**且 `cordis.patch.yml` 里也没有**（`name:` 或 `- id:` 都算 patch 层在管） | 顺手看一眼；由 patch 注入的算装载（进「不用管」） |
 | 本机侧的门（可选） | 与 session 口径同一套 `--local` | 同 |
@@ -178,7 +178,9 @@ closeout --zh --report --report-out 收尾报告.md   # 要留档才写盘（相
 | `可以退出；关之前先确认 N 件事` | 有运行态提醒，但不阻止退出 | 只有顺手看一眼 |
 | `先别退出` | 下次启动会起不来 | 有必须处理项 |
 
-**只拦「下次起不来」**：运行态的东西（待重启、正在写的会话、未收口的会话）只提醒 —— 退出本来就是要结束运行态。
+**只拦「下次起不来」**：profile 坏 / bundle 装载不了。运行态的东西只提醒（待重启标记），
+正在写的会话、末尾没收口的会话降为**读数** —— 退出本来就是要结束运行态，把「结束运行态」本身当阻碍没有意义
+（2026-12-04 用户定：恒真、没区分力）。
 默认那次 `closeout` 已经把关闭/重启两行算进五步阶梯；`closeout app` 只是把这两行的明细展开。
 `--handoff` / `--report` 不在这一口径产出（那是关本会话的产物），给了会打一行说明。
 
@@ -207,7 +209,7 @@ app 口径目前**没有按钮**：`dsh-button` 的面板把命令拼死成 `--j
 | ②.5 收尾·清点 | **对话里的未尽事项**（承诺没做 / 动作没完 / 判断悬空 / 运行态没落地）—— 工具刻意不读正文，由 agent 逐条列 | skill 第 1.5 步 |
 | ③ 收尾·交接 | 有 `handoffs/` 的工作区：出交接件骨架 | `closeout --handoff --task <任务名>` |
 | ③ 收尾·报告 | 没有台账的工作区：六节报告（结论 / 做了什么 / 当前状态 / 未决 / 收尾·同步 / 回滚点） | `closeout --report [--report-out <文件>]` |
-| ④ 退出 DSH | 待重启 / 未收口会话 / profile 完整性 | `closeout app --zh` |
+| ④ 退出 DSH | 待重启标记 / profile 完整性 | `closeout app --zh` |
 
 **入口只有两条**（2026-12-02 起）：`closeout --zh`（收尾）与 `closeout app --zh`（关 DSH）。
 `handoff` / `report` 子命令已删除（0.9.4）—— 交接件与报告是**收尾按工作区形态自动产的产物**，不是独立入口；开关 `--handoff` / `--report` 仍在。
