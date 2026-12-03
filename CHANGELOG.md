@@ -14,6 +14,12 @@
 完全不交集 → 换了一摊事，开新段；每段给起止时间、起因那句、新碰与放手的文件。
 已知盲区写在 SKILL 里：纯讨论、不动文件的转向会被并进上一段。
 
+**`--recap` 的定位写死：它是收尾视角的自述，不是第二个产品。**（2026-12-04 定）
+查过同类后决定不拆成独立命令/包：跨会话检索、回放、撤销、跨 agent 是
+[chsum](https://pypi.org/project/chsum/) 与 [reinstate](https://reinstate.dev/about/reinstate) 的地盘，
+本工具只有 DSH 一种格式，独立出去就是低配复刻。边界写进 `--help` / `--explain` / SKILL / README：
+`closeout` 不读正文，**唯一例外**是 `--recap`（只读用户消息、只在本机打印）。
+
 **应用口径不再把「本会话」算成「别的会话在写」。**（2026-12-04 用户定）
 `scanSessions` 新增 `excludeId`；`collectApp` 接住 `--session` / `$DSH_SESSION_ID`，会话口径显式传当前会话 id。
 不排除的话「最近 15 分钟有会话在写」永远成立 —— 你正在跑的这个会话就算一个，于是关闭/重启那一行永远挂 `!`，

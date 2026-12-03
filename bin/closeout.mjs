@@ -142,9 +142,10 @@ session options:
                       (the desktop client cannot read cwd from the event window)
   --explain           print how this tool decides (data sources, order, every override)
   --no-app            skip the app-side rows (close / restart DSH); the ladder loses two rungs
-  --recap             reorient instead of judging: what this session is about, how many times
-                      the direction changed, what you last touched. READS MESSAGE TEXT
-                      (user messages only, local printout, writes nothing)
+  --recap             reorient instead of judging: the goal, how many times the direction
+                      changed, what you last touched. READS MESSAGE TEXT (user messages only,
+                      local printout, writes nothing). Not a search/replay tool: for recovery
+                      across sessions/agents use chsum or reinstate
   --report            print a wrap-up report skeleton (stdout only)
   --report-out <f>    write the report to this file (relative paths resolve against the
                       workspace root, NOT the cwd)
@@ -191,16 +192,17 @@ export function explainText(opts) {
 What it is
   A read-only judge. One run answers either "can this session be archived or deleted?" (default scope)
   or "can the whole DSH app be closed?" (closeout app).
-  A third, non-judging entry closeout --recap answers "what am I even doing?": goal, how many
-  times the direction changed, what you last touched.
+  A third, non-judging entry closeout --recap answers "what am I even doing?": the goal, how many
+  segments the work went through, what you last touched. It only serves wrapping up: no search,
+  no replay, no cross-session or cross-agent recovery (use chsum or reinstate for that).
 
 Where the facts come from (all read-only)
   git    git status --porcelain; rev-list --left-right --count @{u}...HEAD
   files  files under --temp newer than this session segment's start; when --hours N is given,
          newer than N hours instead (node_modules/.git/_trash/__pycache__/.venv/dist/build skipped)
   session event METADATA in ~/.dsh/sessions: call count, turns, peak tokens, last turn reason,
-          first/last/segment-start timestamps, depth/parent — conversation text is NOT read,
-          except with --recap, which reads user messages only and prints locally
+          first/last/segment-start timestamps, depth/parent. This tool does NOT read conversation
+          text; the only exception is --recap (user messages only, printed locally, nothing written)
   attribution  tool/call **arguments** only (write/edit file_path, absolute paths in pwsh write
           commands): decides which repos / scratch files belong to THIS session, so another
           session's leftovers are listed but never counted. Message bodies are never read.
@@ -252,7 +254,8 @@ What it deliberately never does
 它是什么
   只读判定器。跑一次，回答两件事之一：「这个会话能不能归档 / 删除」（默认口径），
   或者「整个 DSH 能不能退出」（closeout app）。
-  另有一条**非判定**入口 closeout --recap：回答「我在干嘛」——目标、换过几次方向、现在到哪。
+  另有一条**非判定**入口 closeout --recap：回答「我在干嘛」——目标、换过几次段、现在到哪。
+  它只服务收尾这一件事：**不做检索、不回放、不跨会话、不跨 agent**（那些用 chsum / reinstate）。
 
 数据从哪来（全部只读）
   git    git status --porcelain；rev-list --left-right --count @{u}...HEAD
@@ -260,7 +263,7 @@ What it deliberately never does
          （跳过 node_modules/.git/_trash/__pycache__/.venv/dist/build）
          本会话起点 = 最早一条 turn/start（多轮会话覆盖全部轮次；没有则退到 end-seed / 创建时间）
   会话   ~/.dsh/sessions 里的**事件元数据**：调用次数、轮数、token 峰值、末尾 reason、首末/本段起点时间、depth/parent
-         —— 不加 --recap 时**不读对话正文**；加了 --recap 才读，且只读**用户消息**、只在本机打印
+         —— **本工具不读对话正文**；唯一例外是 --recap：只读**用户消息**、只在本机打印、不写盘
   归属   只读 tool/call 的**参数**（write/edit 的 file_path、pwsh 写命令里的绝对路径）：
          判断哪些仓 / 临时文件是**这个会话**弄的；别的会话留下的照实列出但不计入 —— 正文不读
   台账   <工作区>/handoffs（没有则 ~/.dsh/handoffs/<工作区名>/）：是否已有声明本会话的交接件（认「原会话：」一行）
