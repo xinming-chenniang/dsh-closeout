@@ -2,7 +2,7 @@
 
 版本语义：0.x 阶段允许 breaking，但**每次都写在这里**。
 
-## 0.10.0 — 未发布（2026-12-04）
+## 0.10.0 — 2026-12-13
 
 **2026-12-13 · 兼容 DSH 0.3.0 的 `apply_patch`**：文件归属（`collectCallRefs`）原来只认 `write`/`edit`，
 现在也认 `apply_patch`，从补丁头行 `*** Update/Add/Delete File:` 与 `*** Move to:` 取路径。
