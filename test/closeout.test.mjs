@@ -1239,3 +1239,22 @@ test('collectCallRefs：只收含写类 cmdlet 那一段里的路径（0.9.9 回
   assert.ok(list.some((p) => p.replace(/\\/g, '/').endsWith('out/x.txt')), `写的那段要收：${list}`)
   assert.ok(!list.some((p) => /session-tag\.mjs$/.test(p)), `只读被跑起来的脚本不该算写得：${list}`)
 }))
+
+test('collectCallRefs：apply_patch 的补丁头行也算「本会话改过」（0.3.0 兼容）', withTmp(async (dir) => {
+  const zlib = await import('node:zlib')
+  if (typeof zlib.zstdCompressSync !== 'function') return // Node < 22
+  const id = 'session-aaaabbbb-cccc-dddd-eeee-ffff00001111'
+  const root = join(dir, 'sessions')
+  const patch = [
+    '*** Begin Patch',
+    '*** Update File: src/a.mjs',
+    '*** Add File: src/b.py',
+    '*** Delete File: old/c.json',
+    '*** Move to: src/d.mjs',
+    '*** End Patch',
+  ].join('\n')
+  await writeSessionFixture(root, id, dir, [{ name: 'apply_patch', args: { patch } }])
+  const r = collectCallRefs(join(root, '--proj--', id, 'session.jsonl.zstd'))
+  const list = [...r.writes].map((p) => p.replace(/\\/g, '/')).sort()
+  assert.deepEqual(list, ['old/c.json', 'src/a.mjs', 'src/b.py', 'src/d.mjs'])
+}))
