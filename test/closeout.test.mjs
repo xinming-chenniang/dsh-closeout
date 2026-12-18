@@ -1084,6 +1084,24 @@ test('checkProfile：patch 层注入的依赖不算「装了不装载」', withT
   assert.doesNotMatch(unloaded.text, /patched/, 'patch 注入的不该再被报成不会装载')
 }))
 
+test('checkProfile：ignoreUnloaded 名单里的禁用插件不再提示「装了没装载」', withTmp(async (dir) => {
+  const p = join(dir, 'profile')
+  for (const n of ['ok', 'disabled-plugin']) {
+    mkdirSync(join(p, 'node_modules', n), { recursive: true })
+    writeFileSync(join(p, 'node_modules', n, 'package.json'), '{}')
+  }
+  writeFileSync(join(p, 'package.json'), JSON.stringify({
+    dependencies: { ok: '1.0.0', 'disabled-plugin': '1.0.0' },
+    dsh: { profile: { bundles: ['ok', '@deepseek-ai/dsh-base'] } },
+  }))
+  writeFileSync(join(p, '.closeout-ignore.json'), JSON.stringify({
+    ignoreUnloaded: ['disabled-plugin'],
+  }))
+  const c = checkProfile(p)
+  assert.equal(c.glance.some((g) => g.id === 'app-profile-unloaded'), false, JSON.stringify(c.glance))
+  assert.equal(c.must.length, 0, JSON.stringify(c.must))
+}))
+
 test('collectApp：待重启标记过期要说明，而不是继续说「重启前不生效」', withTmp(async (dir) => {
   const rdir = join(dir, 'restart')
   mkdirSync(rdir, { recursive: true })

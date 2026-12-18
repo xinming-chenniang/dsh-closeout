@@ -166,9 +166,13 @@ closeout --zh --report --report-out 收尾报告.md   # 要留档才写盘（相
 | 上次重启结果 | `restart-result.json` 的 `ok / phase`（`relaunched` / `relaunched-no-window` / …） | 新鲜且失败 → **必须处理**（当前实例可能半残）；成功 → 不用管；**超过 `--restart-max-age`（默认 7 天）→ 只作参考**；`ok=true` 的 `relaunched-no-window` 且此刻有进程在跑 → 只作参考（历史现象，不是当前故障） |
 | 会话库整体 | 只作**读数**：最近 `--recent-minutes`（默认 15）有写入的会话数、`--max-sessions`（默认 20）里末尾未收口的会话数 —— 都在 `--json` 的 `app.sessions` | 不进任何判据；解不开 → 没查的 |
 | profile 配置完整性 | `package.json` 可解析、`dsh.profile.bundles` 非空、每个 bundle 在 `dependencies` 或 `node_modules` 里可解析、`link:`/`file:` 目标存在；`@deepseek-ai/*` 内置包（打在 app.asar 里）放行 | 断裂 → **必须处理**（下次起不来） |
-| 装了没装载 | `dependencies` 里有、`bundles` 里没有、**且 `cordis.patch.yml` 里也没有**（`name:` 或 `- id:` 都算 patch 层在管） | 顺手看一眼；由 patch 注入的算装载（进「不用管」） |
+| 装了没装载 | `dependencies` 里有、`bundles` 里没有、**且 `cordis.patch.yml` 里也没有**（`name:` 或 `- id:` 都算 patch 层在管），也不在 `.closeout-ignore.json` 的 `ignoreUnloaded` 名单里 | 顺手看一眼；由 patch 注入的算装载（进「不用管」）；用户明确忽略的禁用插件不再提示 |
 | 本机侧的门（可选） | 与 session 口径同一套 `--local` | 同 |
 | 宿主内存态 | 后台 jobs / 终端会话 / 未回答的审批 | **没查的**（外部读不到） |
+
+> **不再提醒版本不兼容而禁用的插件**：在 profile 目录（如 `~/.dsh/profiles/desktop/`）放 `.closeout-ignore.json`：
+> `{ "ignoreUnloaded": ["@scope/package-name"] }`。只影响「装了没装载」这条提醒，不让坏 bundle 混过 `must` 判据；
+> 名单里只写包名，不写原因。坏 JSON 会被忽略，仍按原规则提示。
 
 ### app 口径的结论三档（五步阶梯后两行的详情页）
 
