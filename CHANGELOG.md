@@ -2,6 +2,13 @@
 
 版本语义：0.x 阶段允许 breaking，但**每次都写在这里**。
 
+## 0.10.1 — 2026-12-27：适配 DSH 0.4
+
+- `engines.dsh` 上限放宽到 `<0.5.0-0`（`0.4.0` 正式版不再被 `incompatible-version` 拒）。
+- 对照 DSH 0.4 升级指南核对：`workspace.json` v3 仍保留 `global.archivedSessionIds`，`schedule.json` v3 走 `tables.tasks`，会话日志读取不涉及 0.4 移除的接口；功能代码零改动。
+- 同步 `skills/closeout/SKILL.md` 的入口说明：补上第三条「我在干嘛 / 复盘 / 捋一下」（对应 `--recap`）。
+- 验证：`npm test` **85/85**。
+
 ## 0.10.0 — 2026-12-13
 
 **2026-12-13 · 兼容 DSH 0.3.0 的 `apply_patch`**：文件归属（`collectCallRefs`）原来只认 `write`/`edit`，

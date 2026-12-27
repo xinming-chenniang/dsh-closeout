@@ -1,6 +1,6 @@
 {
   "name": "dsh-closeout",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Before you close an AI coding session or the DSH app itself: a verdict on whether you can archive or delete it — uncommitted work, unpushed commits, scratch files, handoff, pending restarts, broken profile bundles.",
   "keywords": [
     "dsh",
@@ -37,7 +37,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.0-rc.2 <0.4.0",
+    "dsh": ">=0.2.0-rc.2 <0.5.0-0",
     "node": ">=18"
   },
   "publishConfig": {
