@@ -1,0 +1,13 @@
+name: ci
+
+# 可复用工作流在 xinming-chenniang/dsh-plugin-workflows（改一处、所有插件仓生效）。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    uses: xinming-chenniang/dsh-plugin-workflows/.github/workflows/ci.yml@main
+    with:
+      test-command: 'npm test'
