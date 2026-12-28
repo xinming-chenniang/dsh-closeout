@@ -11,3 +11,5 @@ jobs:
     uses: xinming-chenniang/dsh-plugin-workflows/.github/workflows/ci.yml@main
     with:
       test-command: 'npm test'
+      # collect 测试在 Windows 上失败（既有测试依赖 POSIX 环境）；维持原来只跑 ubuntu
+      os: '["ubuntu-latest"]'
